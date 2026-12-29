@@ -33,20 +33,25 @@ jobs:
             throw "Tag $env:GITHUB_REF_NAME does not match version $version"
           }
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked -- --include-ignored
       - name: Build
         run: cargo build --locked --release
       - name: Explorer test
         run: ./tests/explorer.ps1 -Bin target/release
       - name: Build the setup programs
         run: ./installer/build.ps1
+      - name: Build the programs for the update test
+        # The same programs, except that they look for updates on this computer.
+        env:
+          FOLDER_COLOR_TEST_RELEASES: http://127.0.0.1:8377
+        run: cargo build --locked
       - name: Setup test
         run: |
           # Windows Server blocks per-user MSI packages by default. Windows 10 and 11 allow them.
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
           New-Item -Force $policy | Out-Null
           Set-ItemProperty $policy DisableMSI 0 -Type DWord
-          ./tests/installer.ps1 -Setup target/installer -AsStandardUser
+          ./tests/installer.ps1 -Setup target/installer -TestBuild target/debug -AsStandardUser
       - name: Release notes
         run: |
           # The changelog section of this version becomes the release text.
@@ -67,4 +72,7 @@ jobs:
           } else {
             gh release create $env:GITHUB_REF_NAME $files --verify-tag --title $title --notes-file target/notes.md
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Last, because installed copies offer the new version as soon as this exists.
+          gh release upload $env:GITHUB_REF_NAME target/installer/folder-color_update.txt --clobber
           exit $LASTEXITCODE

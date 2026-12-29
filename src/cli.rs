@@ -3,7 +3,7 @@
 use crate::cache::Store;
 use crate::color::{PRESETS, Rgb};
 use crate::error::{Context, Error, Result};
-use crate::{batch, folder, guard, menu, picker, win};
+use crate::{batch, folder, guard, menu, picker, update, win};
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Write as _};
@@ -25,6 +25,8 @@ Commands:
                         folder and everything below it
   install-menu [--include-background] [--portable] [--yes]
   uninstall-menu [--purge-cache]
+  update [--yes]        look for a new version on GitHub and install it; colored
+                        folders keep their color
   list-presets
   list-cache
 
@@ -35,7 +37,7 @@ Options:
                         Windows ignores, with a new one; drops its other settings
   --force               allow drive roots and Windows system folders
   --include-background  also show the menu when right-clicking inside a folder
-  --yes                 install without asking
+  --yes                 install or update without asking
   --purge-cache         also delete the generated icons; folders that use them
                         lose their color
   -h, --help            show this help
@@ -52,6 +54,7 @@ enum Command {
     Sync { path: PathBuf, options: folder::Options },
     InstallMenu { options: menu::Options, accepted: bool },
     UninstallMenu { purge_cache: bool },
+    Update { accepted: bool },
     ListPresets,
     ListCache,
     Help,
@@ -145,6 +148,17 @@ fn gui_command(args: Vec<OsString>) -> Result<()> {
         Command::InstallMenu { accepted: true, .. } | Command::UninstallMenu { .. } => {
             return execute(command).map(|_| ());
         }
+        Command::Update { accepted: true } => return gui_update(&store, true),
+        Command::Update { accepted: false } => {
+            // Explorer starts it once per selected folder, like the other entries.
+            batch::ask_once(&store, "update", || {
+                if let Err(e) = gui_update(&store, false) {
+                    win::show_error(&e.to_string());
+                }
+                Ok(String::new())
+            })?;
+            return Ok(());
+        }
         _ => return Err(Error::new("Run this command with folder-color.exe in a terminal.")),
     }
     for warning in execute(command)?.warnings {
@@ -154,6 +168,50 @@ fn gui_command(args: Vec<OsString>) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+/// Like the console command, with a progress window. `--yes` shows only errors.
+fn gui_update(store: &Store, accepted: bool) -> Result<()> {
+    let notice = |text: &str| {
+        if !accepted {
+            win::show_notice(text);
+        }
+    };
+    let checking = win::Progress::open("Checking for updates...");
+    let found = update::find(store);
+    drop(checking);
+    let Some(update) = found? else {
+        notice(&up_to_date());
+        return Ok(());
+    };
+    if !accepted && !win::ask(&update_question(&update)) {
+        return Ok(());
+    }
+    let progress = win::Progress::open(&format!("Downloading version {}...", update.version));
+    let setup = update.download(|done, total| progress.update(done, total));
+    drop(progress);
+    if let Some(setup) = setup? {
+        update.install(&setup)?;
+        notice(&updated(&update));
+    }
+    Ok(())
+}
+
+fn up_to_date() -> String {
+    format!("Folder Color {} is the latest version.", update::Version::current())
+}
+
+fn update_question(update: &update::Update) -> String {
+    format!(
+        "Folder Color {} is available. You have version {}.\n\n\
+         Download it from GitHub and install it now? Colored folders keep their color.",
+        update.version,
+        update::Version::current()
+    )
+}
+
+fn updated(update: &update::Update) -> String {
+    format!("Folder Color was updated to version {}.", update.version)
 }
 
 fn install_question(store: &Store) -> String {
@@ -203,6 +261,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         "sync" => &["--clean", "--force"],
         "install-menu" => &["--include-background", "--portable", "--yes"],
         "uninstall-menu" => &["--purge-cache"],
+        "update" => &["--yes"],
         "list-presets" | "list-cache" => &[],
         "-h" | "--help" | "help" => return Ok(Command::Help),
         "-V" | "--version" => return Ok(Command::Version),
@@ -268,6 +327,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             accepted: has("--yes"),
         },
         "uninstall-menu" => Command::UninstallMenu { purge_cache: has("--purge-cache") },
+        "update" => Command::Update { accepted: has("--yes") },
         "list-presets" => Command::ListPresets,
         _ => Command::ListCache,
     })
@@ -326,6 +386,7 @@ fn execute(command: Command) -> Result<Report> {
         Command::UninstallMenu { purge_cache } => {
             let store = Store::for_user()?;
             menu::Menu::default().uninstall()?;
+            update::clean_up(&store);
             line(out, format_args!("Menu removed."));
             let icons = store.icons_dir();
             if purge_cache {
@@ -342,6 +403,22 @@ fn execute(command: Command) -> Result<Report> {
                      add --purge-cache to delete them",
                     icons.display()
                 ));
+            }
+        }
+        Command::Update { accepted } => {
+            let store = Store::for_user()?;
+            let Some(update) = update::find(&store)? else {
+                line(out, format_args!("{}", up_to_date()));
+                return Ok(report);
+            };
+            if !accepted && !confirm_in_console(&update_question(&update))? {
+                line(out, format_args!("Cancelled, nothing changed."));
+                return Ok(report);
+            }
+            eprintln!("Installing version {}...", update.version);
+            if let Some(setup) = update.download(|_, _| true)? {
+                update.install(&setup)?;
+                line(out, format_args!("{}", updated(&update)));
             }
         }
         Command::ListPresets => {
@@ -417,6 +494,8 @@ mod tests {
             &["reset", "x", "--force=yes"],
             &["pick"],
             &["install-menu", "x"],
+            &["update", "x"],
+            &["update", "--force"],
             &["list-cache", "--purge-cache"],
         ] {
             assert!(parse_all(args).is_err(), "{args:?} should be rejected");
@@ -436,6 +515,8 @@ mod tests {
             parse_all(&["uninstall-menu", "--purge-cache"]).unwrap(),
             Command::UninstallMenu { purge_cache: true }
         );
+        assert_eq!(parse_all(&["update"]).unwrap(), Command::Update { accepted: false });
+        assert_eq!(parse_all(&["update", "--yes"]).unwrap(), Command::Update { accepted: true });
         assert_eq!(parse_all(&[]).unwrap(), Command::Help);
     }
 }

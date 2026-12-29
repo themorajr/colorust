@@ -342,7 +342,7 @@ try {
     Check ($LASTEXITCODE -eq 1 -and -not [Shell]::Submenu($root, @($a))) 'install-menu needs consent'
     & $cli install-menu --include-background --yes
     Check ($LASTEXITCODE -eq 0) 'install-menu succeeds'
-    $expected = 'Red+ Orange+ Yellow+ Green+ Teal+ Blue+ Purple+ Pink+ Slate+ - Custom Color...+ Reset Default+'
+    $expected = 'Red+ Orange+ Yellow+ Green+ Teal+ Blue+ Purple+ Pink+ Slate+ - Custom Color...+ Reset Default+ - Check for Updates...+'
     $labels = [Shell]::Submenu($root, @($a)) -join ' '
     Check ($labels -eq $expected) "menu on a folder: $labels"
 
@@ -374,6 +374,16 @@ try {
     Save-Screen 'error'
     Press-Button 2
     Check ($process.WaitForExit(5000) -and $process.ExitCode -eq 1) 'and the exit code is 1'
+
+    # The update itself is part of installer.ps1. This copy is not installed.
+    [Shell]::Invoke($root, $few, 'Check for Updates...')
+    Wait-For { @(Get-Gui).Count -eq 5 -and @(Get-Dialogs).Count -ge 1 } 'the update entry starts the program'
+    Start-Sleep 1
+    Check (@(Get-Dialogs).Count -eq 1) 'once for five selected folders'
+    Check (@(Get-Dialogs)[0] -like '*was not installed with the setup program*') 'which explains why it cannot update'
+    Save-Screen 'update'
+    Press-Button 2
+    Wait-For { -not (Get-Gui) } 'and closes'
 
     Start-Process $gui
     Wait-For { @(Get-Dialogs).Count -eq 1 } 'a double-click offers to install'

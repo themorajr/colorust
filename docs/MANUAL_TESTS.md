@@ -19,6 +19,12 @@ In the commands below, `folder-color` stands for `%LOCALAPPDATA%\Programs\folder
 - [ ] Open a folder, right-click the empty space and choose **Green**. The folder is green one level up.
 - [ ] Choose **Reset Default**. The normal icon returns, and the folder has no `desktop.ini` left (`dir /a`).
 
+## Update
+
+- [ ] With an older version installed (1.1.0 or later), color a folder and choose **Check for Updates...**. It asks, shows a progress window and reports the new version. The folder keeps its color.
+- [ ] Choose it again. It says that this is the latest version.
+- [ ] Disconnect from the internet and choose it. A message explains the problem.
+
 ## Names
 
 - [ ] Repeat with folders named `งานลูกค้า`, `my new folder`, `emoji 🎨` and `a & b (100%)`.

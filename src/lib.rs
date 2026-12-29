@@ -13,11 +13,13 @@ pub mod color;
 pub mod error;
 pub mod folder;
 pub mod guard;
+mod http;
 pub mod icon;
 pub mod ini;
 pub mod marker;
 pub mod menu;
 pub mod picker;
+pub mod update;
 mod win;
 
 pub use error::{Error, Result};
