@@ -225,9 +225,19 @@ Open windows: $($open -join '; ')"
     Write-Host "ok  $what"
 }
 
+# Reads without getting in the way of the program, which may be writing right now.
 function Read-Ini([string] $folder) {
-    $file = Join-Path $folder 'desktop.ini'
-    if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
+    foreach ($try in 1..50) {
+        try {
+            $file = [IO.File]::Open((Join-Path $folder 'desktop.ini'), 'Open', 'Read', 'ReadWrite, Delete')
+            try { return [IO.StreamReader]::new($file, $true).ReadToEnd() } finally { $file.Dispose() }
+        } catch [IO.FileNotFoundException] {
+            return ''
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    throw "FAILED: cannot read desktop.ini in $folder"
 }
 
 # The color in the middle of the icon that the shell shows for a folder.
