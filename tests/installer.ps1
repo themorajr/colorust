@@ -70,6 +70,7 @@ $exe = Join-Path (Resolve-Path $Setup) 'folder-color_setup.exe'
 $msi = Join-Path (Resolve-Path $Setup) 'folder-color_setup.msi'
 $kinds = [ordered]@{
     'setup.exe' = @{
+        PerUser = { param($entry) $entry.PSPath -like '*HKEY_CURRENT_USER*' }
         Install = { Invoke-Setup $exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
         Remove  = {
             Invoke-Setup "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
@@ -78,6 +79,13 @@ $kinds = [ordered]@{
         }
     }
     'setup.msi' = @{
+        # Windows Installer keeps its list in HKLM and records there who may use the product.
+        PerUser = {
+            param($entry)
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $query = $entry.PSChildName, 'AssignmentType'
+            $installer.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $installer, $query) -eq '0'
+        }
         Install = { Invoke-Setup 'msiexec.exe' '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$log`"" }
         Remove  = { Invoke-Setup 'msiexec.exe' '/x', "`"$msi`"", '/qn', '/norestart' }
     }
@@ -99,10 +107,7 @@ try {
             Check ((Get-ChildItem "$icons\folder_*.ico").Count -eq 9) "${round}: the icons are created"
         }
         Check (@(Get-Entries).Count -eq 1) 'Windows lists the program once'
-        # Windows Installer lists programs in HKLM when an administrator runs it.
-        if (-not $admin) {
-            Check (@(Get-Entries)[0].PSPath -like '*HKEY_CURRENT_USER*') 'for the current user only'
-        }
+        Check (& $kinds[$kind].PerUser @(Get-Entries)[0]) 'for the current user only'
         & "$app\folder-color.exe" set $folder --color e53935
         Check ($LASTEXITCODE -eq 0) 'the installed program works'
 
