@@ -193,7 +193,7 @@ try {
         # The second round is a repair or reinstall over the first one.
         foreach ($round in 'install', 'install again') {
             & $kinds[$kind].Install $Setup
-            Check ((Get-ChildItem $menu).Count -eq 11) "${round}: the menu has all entries"
+            Check ((Get-ChildItem $menu).Count -eq 12) "${round}: the menu has all entries"
             $command = (Get-Item "$menu\01.Red\command").GetValue('')
             Check ($command -like "`"$app\folder-color-gui.exe`" set *") "${round}: the menu starts the installed program"
             Check (-not ($places | Where-Object { -not (Test-Path $_) })) "${round}: on folders and inside folders"
