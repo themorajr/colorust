@@ -200,36 +200,20 @@ public static class Shell {
         return found.ToArray();
     }
 
+    /// How many 32-bit pixels are close to a color.
+    public static int CountPixels(IntPtr data, int length, int rgb) {
+        var pixels = new int[length];
+        Marshal.Copy(data, pixels, 0, length);
+        return pixels.Count(p => Near(p, rgb, 16) && Near(p, rgb, 8) && Near(p, rgb, 0));
+    }
+
+    static bool Near(int a, int b, int shift) => Math.Abs((a >> shift & 255) - (b >> shift & 255)) < 28;
+
     /// Presses OK (1), Cancel (2), Yes (6) or No (7) in a dialog.
     public static void Press(long hwnd, int button) => PostMessage((IntPtr)hwnd, 0x111, (IntPtr)button, IntPtr.Zero);
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Runtime, System.Runtime.InteropServices, System.Private.Windows.GdiPlus @'
-using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-
-public static class Pixels {
-    /// How many pixels on the screen are close to a color.
-    public static int Count(int width, int height, int rgb) {
-        using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb))
-        using (var graphics = Graphics.FromImage(bitmap)) {
-            graphics.CopyFromScreen(0, 0, 0, 0, bitmap.Size);
-            var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, bitmap.PixelFormat);
-            var pixels = new int[width * height];
-            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
-            bitmap.UnlockBits(data);
-            int found = 0;
-            foreach (var p in pixels) if (Near(p, rgb, 16) && Near(p, rgb, 8) && Near(p, rgb, 0)) found++;
-            return found;
-        }
-    }
-
-    static bool Near(int a, int b, int shift) => Math.Abs((a >> shift & 255) - (b >> shift & 255)) < 28;
-}
-'@
 [void][Shell]::SetProcessDPIAware()
 
 function Check([bool] $ok, [string] $what) {
@@ -293,9 +277,17 @@ function Save-Screen([string] $name) {
     $graphics.Dispose(); $bitmap.Dispose()
 }
 
+# How much of the screen has a color.
 function Get-PixelCount([string] $color) {
-    $screen = [Windows.Forms.SystemInformation]::VirtualScreen
-    [Pixels]::Count($screen.Width, $screen.Height, [Convert]::ToInt32($color, 16))
+    $area = [Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = [Drawing.Bitmap]::new($area.Width, $area.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+    $all = [Drawing.Rectangle]::new(0, 0, $area.Width, $area.Height)
+    $data = $bitmap.LockBits($all, 'ReadOnly', 'Format32bppRgb')
+    [Shell]::CountPixels($data.Scan0, $area.Width * $area.Height, [Convert]::ToInt32($color, 16))
+    $bitmap.UnlockBits($data)
+    $graphics.Dispose(); $bitmap.Dispose()
 }
 
 function New-Folders([string[]] $names) {
