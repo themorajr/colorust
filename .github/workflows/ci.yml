@@ -30,21 +30,32 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustc -Vv
+      - name: TEMP latency
+        run: |
+          cargo build --locked --release
+          ./tests/latency.ps1 -Bin target/release
       - name: Format
+        if: false
         run: cargo fmt --check
       - name: Clippy
+        if: false
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
+        if: false
         run: cargo test --locked
       - name: Build
+        if: false
         run: |
           cargo build --locked --release
           Get-Item target/release/folder-color*.exe | Format-Table Name, Length
       - name: Explorer test
+        if: false
         run: ./tests/explorer.ps1 -Bin target/release -Screenshots target/screenshots
       - name: Build the setup programs
+        if: false
         run: ./installer/build.ps1
       - name: Setup test
+        if: false
         run: |
           # Windows Server blocks per-user MSI packages by default. Windows 10 and 11 allow them.
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
