@@ -42,21 +42,6 @@ jobs:
           Get-Item target/release/folder-color*.exe | Format-Table Name, Length
       - name: Explorer test
         run: ./tests/explorer.ps1 -Bin target/release -Screenshots target/screenshots
-      - name: Temporary, print a screenshot
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -Namespace N -Name I -MemberDefinition '[DllImport("shell32", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string f, int i, IntPtr[] l, IntPtr[] s, uint n);'
-          $sheet = [Drawing.Bitmap]::new(900, 120); $g = [Drawing.Graphics]::FromImage($sheet); $g.Clear('White')
-          $x = 0
-          foreach ($c in 'shell32,238', 'shell32,-16739', 'shell32,-16770', 'imageres,-1401', 'imageres,-5315', 'imageres,-5364', 'imageres,-119', 'imageres,228') {
-            $f, $n = $c -split ','; $l = [IntPtr[]]::new(1); $m = [IntPtr[]]::new(1)
-            [void][N.I]::ExtractIconEx("C:\Windows\System32\$f.dll", [int]$n, $l, $m, 1)
-            if ($m[0] -ne 0) { $g.DrawIcon([Drawing.Icon]::FromHandle($l[0]), $x + 10, 10); $g.DrawIcon([Drawing.Icon]::FromHandle($m[0]), $x + 60, 20) }
-            $g.DrawString($c, [Drawing.SystemFonts]::DefaultFont, [Drawing.Brushes]::Black, $x, 70); $x += 110
-          }
-          $sheet.Save("$pwd/target/screenshots/icons.png")
-          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path target/screenshots/icons.png)))
-          for ($i = 0; $i -lt $b.Length; $i += 4000) { "PNG:" + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }
       - name: Build the setup programs
         run: ./installer/build.ps1
       - name: Build the programs for the update test

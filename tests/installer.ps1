@@ -228,8 +228,6 @@ try {
         $testBuildHashes = Get-Hashes $TestBuild
         function Use-TestBuild { $programs | ForEach-Object { Copy-Item "$TestBuild\$_" $app -Force } }
         Use-TestBuild
-        & "$app\folder-color.exe" install-menu --portable --yes | Out-Null
-
         Set-Latest $version
         $answer = & "$app\folder-color.exe" update
         Check ($LASTEXITCODE -eq 0 -and $answer -like '*is the latest version*') "update: $answer"
@@ -243,7 +241,11 @@ try {
 
         Set-Latest '99.0.0'
         foreach ($way in 'terminal', 'menu') {
+            # Back to the old setup: Windows Installer only repairs a version that it already has.
+            & $kinds[$kind].Remove
+            & $kinds[$kind].Install $old
             Use-TestBuild
+            & "$app\folder-color.exe" install-menu --portable --yes | Out-Null
             if ($way -eq 'terminal') {
                 & "$app\folder-color.exe" update --yes
                 Check ($LASTEXITCODE -eq 0) 'update succeeds in a terminal'
