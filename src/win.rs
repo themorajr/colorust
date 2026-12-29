@@ -53,8 +53,8 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 
 // ---- Paths ----
 
-/// `%LOCALAPPDATA%`. Asks the shell instead of reading the variable, which can
-/// be wrong when an installer service starts the program.
+/// The folder behind `%LOCALAPPDATA%`. The variable itself may be missing or
+/// changed in the environment that a setup program passes on.
 pub fn local_app_data() -> Result<PathBuf> {
     // SAFETY: no token means the current user. On success the result is a
     // NUL-terminated string that is copied and then freed exactly once.

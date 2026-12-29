@@ -33,8 +33,11 @@ if ($AsStandardUser) {
     return
 }
 
-# Not the variables: a process started for another user inherits the wrong ones.
-$local = [Environment]::GetFolderPath('LocalApplicationData')
+# A process started for another user inherits the wrong paths, so set them.
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
+$env:LOCALAPPDATA = $local = "$env:USERPROFILE\AppData\Local"
 $env:TEMP = $env:TMP = "$local\Temp"
 $log = "$env:TEMP\folder-color-install.log"
 $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
@@ -110,10 +113,10 @@ try {
         Check (@(Get-Entries).Count -eq 0) 'and Windows no longer lists it'
     }
 } catch {
-    Get-Content "$log" -Tail 60 -ErrorAction Ignore
+    Get-Content $log -Tail 60 -ErrorAction Ignore
     throw
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $folder -ErrorAction Ignore
-    Remove-Item -Force "$log" -ErrorAction Ignore
+    Remove-Item -Force $log -ErrorAction Ignore
 }
 Write-Host "`nAll checks passed."
