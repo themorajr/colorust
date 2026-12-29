@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Changing the color of a folder again now shows at once. Before, Explorer could keep the old color for about a minute.
+
+**To install or update:** open `folder-color_setup.exe`. `folder-color_setup.msi` installs the same thing for tools that need an MSI package. Use the same kind that you used before.
+
 ## 1.0.1
 
 - **New: a normal setup program.** Download `folder-color_setup.exe`, open it, accept, and the menu is ready. There is no zip to unpack any more.

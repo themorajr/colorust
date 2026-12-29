@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
@@ -34,15 +35,16 @@ use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, GetProcessTimes, INFINITE, ReleaseMutex, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_ID,
-    SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
-    SHGetKnownFolderPath,
+    FCS_FORCEWRITE, FCSM_ICONFILE, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED,
+    SHCNE_ATTRIBUTES, SHCNE_ID, SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST,
+    SHCNF_PATHW, SHChangeNotify, SHFOLDERCUSTOMSETTINGS, SHGetKnownFolderPath,
+    SHGetSetFolderCustomSettings,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
     MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 pub const READONLY: u32 = 0x1;
 pub const HIDDEN: u32 = 0x2;
@@ -244,6 +246,7 @@ pub fn decode_code_page(bytes: &[u8], code_page: u32) -> Vec<u16> {
 
 /// Tells open Explorer windows that the folder's icon changed.
 pub fn notify_folder_changed(folder: &Path) {
+    forget_folder_icons();
     let path = wide(folder);
     let notify = |event: SHCNE_ID, path: &[u16]| {
         // SAFETY: SHCNF_PATHW takes a NUL-terminated wide path. SHCNF_FLUSH
@@ -255,6 +258,35 @@ pub fn notify_folder_changed(folder: &Path) {
     notify(SHCNE_ATTRIBUTES, &path);
     notify(SHCNE_UPDATEITEM, &path);
     notify(SHCNE_UPDATEDIR, &path);
+}
+
+/// Explorer remembers the icon in a `desktop.ini` for up to a minute, so a second
+/// change would keep showing the old color. `SHGetSetFolderCustomSettings` makes it
+/// forget what it read, for every folder. It is called on a scratch folder, so that
+/// it never edits a user's `desktop.ini`. Without it the color only appears later,
+/// so errors are ignored.
+fn forget_folder_icons() {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+    let scratch =
+        std::env::temp_dir().join(format!("folder-color-{}-{unique}.tmp", std::process::id()));
+    if fs::create_dir(&scratch).is_err() {
+        return;
+    }
+    let mut icon = wide("shell32.dll");
+    let mut settings = SHFOLDERCUSTOMSETTINGS {
+        dwSize: size_of::<SHFOLDERCUSTOMSETTINGS>() as u32,
+        dwMask: FCSM_ICONFILE,
+        pszIconFile: PWSTR(icon.as_mut_ptr()),
+        ..Default::default()
+    };
+    let path = wide(&scratch);
+    // SAFETY: `settings` has its real size, and it, the icon path and the folder
+    // path are NUL-terminated and alive for the call. Unused members are null.
+    let _ = unsafe {
+        SHGetSetFolderCustomSettings(&mut settings, PCWSTR(path.as_ptr()), FCS_FORCEWRITE)
+    };
+    let _ = fs::remove_dir_all(&scratch);
 }
 
 /// Tells Explorer to reload its context menu verbs.
