@@ -56,4 +56,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist/*.zip, dist/*.sha256
-          gh release create $env:GITHUB_REF_NAME $files --verify-tag --title "folder-color $env:GITHUB_REF_NAME" --notes-file dist/notes.md
+          $title = "folder-color $env:GITHUB_REF_NAME"
+          # The release already exists if the tag was created on the Releases page.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $files --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME $files --verify-tag --title $title --notes-file dist/notes.md
+          }
+          exit $LASTEXITCODE
