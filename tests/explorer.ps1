@@ -200,6 +200,15 @@ public static class Shell {
         return found.ToArray();
     }
 
+    /// How many 32-bit pixels are close to a color.
+    public static int CountPixels(IntPtr data, int length, int rgb) {
+        var pixels = new int[length];
+        Marshal.Copy(data, pixels, 0, length);
+        return pixels.Count(p => Near(p, rgb, 16) && Near(p, rgb, 8) && Near(p, rgb, 0));
+    }
+
+    static bool Near(int a, int b, int shift) => Math.Abs((a >> shift & 255) - (b >> shift & 255)) < 28;
+
     /// Presses OK (1), Cancel (2), Yes (6) or No (7) in a dialog.
     public static void Press(long hwnd, int button) => PostMessage((IntPtr)hwnd, 0x111, (IntPtr)button, IntPtr.Zero);
 }
@@ -265,6 +274,19 @@ function Save-Screen([string] $name) {
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     $graphics.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
     $bitmap.Save((Join-Path (Resolve-Path $Screenshots) "$name.png"))
+    $graphics.Dispose(); $bitmap.Dispose()
+}
+
+# How much of the screen has a color.
+function Get-PixelCount([string] $color) {
+    $area = [Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = [Drawing.Bitmap]::new($area.Width, $area.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+    $all = [Drawing.Rectangle]::new(0, 0, $area.Width, $area.Height)
+    $data = $bitmap.LockBits($all, 'ReadOnly', 'Format32bppRgb')
+    [Shell]::CountPixels($data.Scan0, $area.Width * $area.Height, [Convert]::ToInt32($color, 16))
+    $bitmap.UnlockBits($data)
     $graphics.Dispose(); $bitmap.Dispose()
 }
 
@@ -416,8 +438,15 @@ try {
             foreach ($name in $colors.Keys) { & $cli set (Join-Path $root $name) --color $colors[$name] | Out-Null }
             Start-Sleep 2
             Save-Screen "$mode-2-set"
-            & $cli set (Join-Path $root 'Blue') --color 8e24aa | Out-Null
+            # Explorer must not keep showing the color from a moment ago.
+            foreach ($color in '00897b', 'd81b60', '8e24aa') {
+                $before = Get-PixelCount $color
+                & $cli set (Join-Path $root 'Blue') --color $color | Out-Null
+                Wait-For { (Get-PixelCount $color) -gt $before + 1500 } "${mode}: Explorer shows the new color $color" 5
+            }
+            $before = Get-PixelCount 'fb8c00'
             & $cli reset (Join-Path $root 'Orange') | Out-Null
+            Wait-For { (Get-PixelCount 'fb8c00') -lt $before - 1500 } "${mode}: Explorer shows the reset" 5
             Start-Sleep 2
             Save-Screen "$mode-3-blue-to-purple-and-orange-reset"
             $window.Quit()

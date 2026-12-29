@@ -14,7 +14,7 @@ Whether Windows opens a console is a fixed property of an `.exe`. A single conso
 | Failure halfway | Unknown | Temporary file, then replace |
 | Long-term support | "May be altered or unavailable in subsequent versions" | Plain file format |
 
-After the edit, `SHChangeNotify` refreshes open windows.
+After the edit, `SHChangeNotify` refreshes open windows. That alone is not enough for a second change: Explorer remembers what it read from a `desktop.ini` for up to a minute, even if the file is deleted. `SHGetSetFolderCustomSettings` makes it forget that for all folders, so the program calls it on an empty scratch folder first. The user's file is still only edited directly.
 
 - New files are UTF-16 LE with BOM. Existing UTF-16 BE and UTF-8 files are converted to it, because the profile API that reads `desktop.ini` does not support them.
 - ANSI files stay ANSI, byte for byte. They are converted only if the icon path needs characters outside ASCII.
