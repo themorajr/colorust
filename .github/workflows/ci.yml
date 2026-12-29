@@ -42,6 +42,10 @@ jobs:
           Get-Item target/release/folder-color*.exe | Format-Table Name, Length
       - name: Explorer test
         run: ./tests/explorer.ps1 -Bin target/release -Screenshots target/screenshots
+      - name: Temporary, print a screenshot
+        run: |
+          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path target/screenshots/menu-inside-folder.png)))
+          for ($i = 0; $i -lt $b.Length; $i += 4000) { "PNG:" + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }
       - name: Build the setup programs
         run: ./installer/build.ps1
       - name: Build the programs for the update test
