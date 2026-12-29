@@ -45,7 +45,12 @@ jobs:
       - name: Build the setup programs
         run: ./installer/build.ps1
       - name: Setup test
-        run: ./tests/installer.ps1 -Setup target/installer -AsStandardUser
+        run: |
+          # Windows Server blocks per-user MSI packages by default. Windows 10 and 11 allow them.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Force $policy | Out-Null
+          Set-ItemProperty $policy DisableMSI 0 -Type DWord
+          ./tests/installer.ps1 -Setup target/installer -AsStandardUser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: setup
