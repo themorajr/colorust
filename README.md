@@ -4,7 +4,7 @@ Change the color of Windows Explorer folders from the right-click menu or the co
 
 ![Folders in several colors on a light and a dark background](docs/images/preview.png)
 
-- Two small native programs written in Rust. No installer, no administrator rights.
+- Two small native programs written in Rust. No administrator rights needed.
 - Nothing stays running: each command does its work and exits.
 - Color icons are created on your own computer. None are downloaded.
 - Your existing `desktop.ini` settings, such as translated folder names, are kept.
@@ -14,19 +14,21 @@ Requires Windows 10 or 11 (x86_64).
 
 ## Install
 
-1. Download the zip from [Releases](https://github.com/themorajr/colorust/releases) and unpack it to a folder that you will keep, for example `%LOCALAPPDATA%\Programs\folder-color`. Keep both `.exe` files together.
-2. Double-click `folder-color-gui.exe` and choose **Yes**. It creates the color icons on your computer and adds the menu. No folder is changed yet.
+1. Download [`folder-color_setup.exe`](https://github.com/themorajr/colorust/releases/latest/download/folder-color_setup.exe) and open it.
+2. Read what it changes and choose **I accept**. It installs the programs, creates the color icons on your computer and adds the menu. No folder is changed yet.
 3. Right-click a folder and choose **Folder Color**.
 
 > **Windows 11:** the menu is under **Show more options** (or press `Shift+F10`). Windows 11 only puts packaged extensions in the short menu.
 
-The programs are not code-signed, so SmartScreen may warn about the download. Each release has a SHA-256 file to check it against.
+The setup is not code-signed, so SmartScreen may warn about the download.
 
-If you move the programs later, install again. In a terminal, `folder-color install-menu` does the same and has more options.
+[`folder-color_setup.msi`](https://github.com/themorajr/colorust/releases/latest/download/folder-color_setup.msi) installs the same thing, for tools that need an MSI package. Use one of the two, not both. Both install to `%LOCALAPPDATA%\Programs\folder-color`, for your user account only.
 
 ![The Folder Color menu in Windows Explorer](docs/images/menu.png)
 
 ## Commands
+
+Run these in a terminal with `%LOCALAPPDATA%\Programs\folder-color\folder-color.exe`.
 
 | Command | What it does |
 | --- | --- |
@@ -66,20 +68,19 @@ Since the June 2026 update, Windows [ignores `desktop.ini` files from sources it
 
 ## Uninstall
 
-```powershell
-.\folder-color.exe uninstall-menu
-```
+Open **Settings > Apps > Installed apps** and uninstall **Folder Color**. This removes the programs and the menu.
 
-Then delete the two programs. The generated icons stay in `%LOCALAPPDATA%\folder-color`, because colored folders still use them. To remove everything, reset those folders first and then delete that directory too.
+The generated icons stay in `%LOCALAPPDATA%\folder-color`, because colored folders still use them. To remove everything, reset those folders before you uninstall, and delete that directory afterwards.
 
 ## Build
 
 ```powershell
 cargo test
 cargo build --release
+./installer/build.ps1   # needs Inno Setup 6 and WiX Toolset 3
 ```
 
-`tests/explorer.ps1` drives the release build through the real Windows shell. It changes the context menu of the current user, so run it on a test machine. See also the [design notes](docs/DESIGN.md) and the [manual test checklist](docs/MANUAL_TESTS.md).
+`tests/explorer.ps1` drives the release build through the real Windows shell, and `tests/installer.ps1` installs and removes both setup programs. They change the context menu of the current user, so run them on a test machine. See also the [design notes](docs/DESIGN.md) and the [manual test checklist](docs/MANUAL_TESTS.md).
 
 ## License
 

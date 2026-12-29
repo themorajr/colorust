@@ -8,7 +8,7 @@ use crate::error::{Context, Error, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WIN32_ERROR,
@@ -21,7 +21,9 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::Urlmon::{
     CoInternetCreateSecurityManager, IInternetSecurityManager,
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegDeleteTreeW, RegSetKeyValueW,
 };
@@ -29,8 +31,9 @@ use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, GetProcessTimes, INFINITE, ReleaseMutex, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_ID, SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH,
-    SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+    FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_ID,
+    SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+    SHGetKnownFolderPath,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
@@ -49,6 +52,20 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 }
 
 // ---- Paths ----
+
+/// `%LOCALAPPDATA%`. Asks the shell instead of reading the variable, which can
+/// be wrong when an installer service starts the program.
+pub fn local_app_data() -> Result<PathBuf> {
+    // SAFETY: no token means the current user. On success the result is a
+    // NUL-terminated string that is copied and then freed exactly once.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)
+            .context(|| "cannot find the local application data folder".into())?;
+        let owned = OsString::from_wide(path.as_wide());
+        CoTaskMemFree(Some(path.as_ptr().cast()));
+        Ok(owned.into())
+    }
+}
 
 /// Drops a `\\?\` or `\\?\UNC\` prefix, which Explorer does not understand.
 pub fn strip_verbatim(path: &Path) -> PathBuf {

@@ -113,7 +113,7 @@ pub fn run_gui() -> ExitCode {
 }
 
 fn gui_install() -> Result<()> {
-    if win::confirm(&install_question(&Store::from_env()?)) {
+    if win::confirm(&install_question(&Store::for_user()?)) {
         let options = menu::Options { include_background: true, portable: false };
         let report = execute(Command::InstallMenu { options, accepted: true })?;
         win::show_notice(&report.output);
@@ -122,7 +122,7 @@ fn gui_install() -> Result<()> {
 }
 
 fn gui_command(args: Vec<OsString>) -> Result<()> {
-    let store = Store::from_env()?;
+    let store = Store::for_user()?;
     let mut command = parse(args)?;
     match &mut command {
         Command::Set { path, options, .. } | Command::Pick { path, options } => {
@@ -141,6 +141,10 @@ fn gui_command(args: Vec<OsString>) -> Result<()> {
             }
         }
         Command::Reset { .. } => {}
+        // The setup programs use these two and report on their own.
+        Command::InstallMenu { accepted: true, .. } | Command::UninstallMenu { .. } => {
+            return execute(command).map(|_| ());
+        }
         _ => return Err(Error::new("Run this command with folder-color.exe in a terminal.")),
     }
     for warning in execute(command)?.warnings {
@@ -276,14 +280,14 @@ fn execute(command: Command) -> Result<Report> {
         Command::Help => out.push_str(USAGE),
         Command::Version => line(out, format_args!("folder-color {}", env!("CARGO_PKG_VERSION"))),
         Command::Set { path, color, options } => {
-            let done = folder::set_color(&Store::from_env()?, &path, color, options)?;
+            let done = folder::set_color(&Store::for_user()?, &path, color, options)?;
             line(out, format_args!("{color}  {}", done.folder.display()));
             report.warnings.extend(done.warning);
         }
         Command::Pick { path, options } => {
             // Refuse a bad folder before asking for a color.
             let path = guard::check_target(&path, options.force)?;
-            let store = Store::from_env()?;
+            let store = Store::for_user()?;
             match picker::choose(&store, folder::current_color(&path))? {
                 Some(color) => {
                     let done = folder::set_color(&store, &path, color, options)?;
@@ -298,7 +302,7 @@ fn execute(command: Command) -> Result<Report> {
             line(out, format_args!("default  {}", done.folder.display()));
         }
         Command::Sync { path, options } => {
-            let synced = folder::sync(&Store::from_env()?, &path, options)?;
+            let synced = folder::sync(&Store::for_user()?, &path, options)?;
             for (color, folder) in &synced.done {
                 line(out, format_args!("{color}  {}", folder.display()));
             }
@@ -307,7 +311,7 @@ fn execute(command: Command) -> Result<Report> {
             report.errors = synced.errors;
         }
         Command::InstallMenu { options, accepted } => {
-            let store = Store::from_env()?;
+            let store = Store::for_user()?;
             if !accepted && !confirm_in_console(&install_question(&store))? {
                 line(out, format_args!("Cancelled, nothing was installed."));
                 return Ok(report);
@@ -320,7 +324,7 @@ fn execute(command: Command) -> Result<Report> {
             line(out, format_args!("If you move the program, run install-menu again."));
         }
         Command::UninstallMenu { purge_cache } => {
-            let store = Store::from_env()?;
+            let store = Store::for_user()?;
             menu::Menu::default().uninstall()?;
             line(out, format_args!("Menu removed."));
             let icons = store.icons_dir();
@@ -346,7 +350,7 @@ fn execute(command: Command) -> Result<Report> {
             }
         }
         Command::ListCache => {
-            let store = Store::from_env()?;
+            let store = Store::for_user()?;
             let icons = store.list()?;
             for icon in &icons {
                 line(

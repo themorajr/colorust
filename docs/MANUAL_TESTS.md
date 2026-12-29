@@ -1,13 +1,14 @@
 # Manual test checklist
 
-`cargo test` and `tests/explorer.ps1` cover most of this automatically. Run through the list on a real Windows 10 and Windows 11 desktop before a larger release.
+`cargo test`, `tests/explorer.ps1` and `tests/installer.ps1` cover most of this automatically. Run through the list on a real Windows 10 and Windows 11 desktop before a larger release.
 
-Preparation: unpack the release to a path with a space, such as `C:\Tools\folder color`.
+In the commands below, `folder-color` stands for `%LOCALAPPDATA%\Programs\folder-color\folder-color.exe`.
 
 ## Install
 
-- [ ] Double-click `folder-color-gui.exe` and choose **No**. There is no menu and no `%LOCALAPPDATA%\folder-color\icons`.
-- [ ] Do it again and choose **Yes**. The menu is there, the icons exist, and no folder has changed.
+- [ ] Open `folder-color_setup.exe` and cancel at the notice. There is no menu and no `%LOCALAPPDATA%\folder-color\icons`.
+- [ ] Open it again, accept and install. Windows does not ask for an administrator. The menu is there, the icons exist, and no folder has changed.
+- [ ] Uninstall it, then repeat both steps with `folder-color_setup.msi`.
 - [ ] Run `folder-color install-menu --include-background` in a terminal. It asks before it installs.
 
 ## Menu
@@ -58,6 +59,8 @@ Preparation: unpack the release to a path with a space, such as `C:\Tools\folder
 
 ## Uninstall
 
+- [ ] With a colored folder, uninstall **Folder Color** in **Settings > Apps > Installed apps**. The menu and the programs are gone, and the folder keeps its color.
+- [ ] Install again for the next steps.
 - [ ] Run `folder-color uninstall-menu`. The menu is gone, colored folders keep their color, and a warning mentions the kept icons.
 - [ ] Other entries in the right-click menu are still there.
 - [ ] Run `folder-color uninstall-menu --purge-cache`. `%LOCALAPPDATA%\folder-color\icons` is gone.
