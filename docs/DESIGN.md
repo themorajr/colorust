@@ -34,7 +34,7 @@ Since June 2026 (KB5103160) Explorer ignores a `desktop.ini` that carries a Mark
 
 ```text
 HKCU\Software\Classes
-  FolderColor.Menu\shell\01.Red ... 11.Reset     the submenu, stored once
+  FolderColor.Menu\shell\01.Red ... 12.Update    the submenu, stored once
   Directory\shell\FolderColor                    ExtendedSubCommandsKey = FolderColor.Menu
   Directory\Background\shell\FolderColor         ExtendedSubCommandsKey = FolderColor.Menu
 ```
@@ -42,6 +42,15 @@ HKCU\Software\Classes
 Both places share one set of commands, so the commands use `"%V"`. `%1` is not defined for a click on the background of a folder; `%V` is the folder in both cases.
 
 The menu only stores command lines for `folder-color-gui.exe`. A packaged `IExplorerCommand` extension for the short Windows 11 menu could call the same program or library later.
+
+## Updates
+
+An update starts only from the menu entry or `folder-color update`. There is no timer and no check at startup.
+
+- **GitHub Releases is the server.** The last step of a release uploads `folder-color_update.txt` with the version and the SHA-256 hashes of the setup programs. `releases/latest/download/` always leads to the newest one, without the rate limit of the GitHub API.
+- **The setup program does the work.** The update runs the same kind of setup, `.exe` or `.msi`, that installed the program, without its questions. Icons, `desktop.ini` and `.folder-color.json` are not part of the setup, so an update cannot remove a color.
+- **The running program steps aside.** Windows does not replace a running `.exe` but lets it move. The program moves itself to `%LOCALAPPDATA%\folder-color\update` and leaves a copy in its place, so the installation stays complete if the setup fails. The next update or uninstall deletes the moved file.
+- **Trust.** The address is fixed at build time and only HTTPS is used. The hash catches damaged files, but it comes from the same place as the setup, so an update is as trustworthy as the GitHub account, like a manual download. A signature with a key kept outside GitHub would go further; `Update::verify` is the place for it.
 
 ## Many folders at once
 
@@ -62,7 +71,7 @@ If the design changes in a later version, the icon file names must change too: E
 
 ## Unsafe code
 
-All `unsafe` blocks are in `src/win.rs`, except for the color dialog in `src/picker.rs`. Each one has a `SAFETY` comment. The rules they rely on:
+All `unsafe` blocks are in `src/win.rs`, except for the color dialog in `src/picker.rs` and WinHTTP in `src/http.rs`. Each one has a `SAFETY` comment. The rules they rely on:
 
 - strings are NUL-terminated buffers owned by the calling function;
 - output buffers are sized by a first measuring call;

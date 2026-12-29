@@ -34,9 +34,10 @@ fn install_and_uninstall() {
     );
     assert!(submenu.contains(&format!(r#""{exe}" pick --portable "%V""#)));
     assert!(submenu.contains(&format!(r#""{exe}" reset "%V""#)));
-    assert!(submenu.contains("0x20"));
-    assert_eq!(submenu.matches("MUIVerb").count(), 11);
-    assert_eq!(submenu.matches("Icon").count(), 11);
+    assert!(submenu.contains(&format!("\"{exe}\" update\r\n")), "{submenu}");
+    assert_eq!(submenu.matches("0x20").count(), 2);
+    assert_eq!(submenu.matches("MUIVerb").count(), 12);
+    assert_eq!(submenu.matches("Icon").count(), 12);
     assert_eq!(submenu.matches("Player").count(), 11);
     for place in [r"Directory\shell", r"Directory\Background\shell"] {
         let entry = query(&format!(r"{classes}\{place}\FolderColor")).unwrap();
@@ -44,13 +45,18 @@ fn install_and_uninstall() {
         assert!(entry.contains("Player"));
     }
 
+    let installed = Options { include_background: true, portable: true };
+    assert_eq!(menu.installed_options(), Some(installed));
+
     // Installing again without the option removes the background entry.
     menu.install(&store, Path::new(exe), Options::default()).unwrap();
     assert!(query(&format!(r"{classes}\Directory\Background\shell\FolderColor")).is_none());
     assert!(!query(&format!(r"{classes}\FolderColor.Menu")).unwrap().contains("--portable"));
+    assert_eq!(menu.installed_options(), Some(Options::default()));
 
     menu.uninstall().unwrap();
     menu.uninstall().unwrap();
+    assert_eq!(menu.installed_options(), None);
     let left = query(&classes).unwrap();
     assert!(!left.contains("FolderColor.Menu") && !left.contains(r"shell\FolderColor"), "{left}");
     assert!(left.contains("OtherTool"));

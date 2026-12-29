@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! HKCU\Software\Classes
-//!   FolderColor.Menu\shell\01.Red ... 11.Reset        the submenu, stored once
+//!   FolderColor.Menu\shell\01.Red ... 12.Update       the submenu, stored once
 //!   Directory\shell\FolderColor                       right-click on a folder
 //!   Directory\Background\shell\FolderColor            right-click inside a folder
 //!     ExtendedSubCommandsKey = FolderColor.Menu
@@ -66,6 +66,16 @@ impl Menu {
         Ok(())
     }
 
+    /// The options of the current registration, or `None` without a menu.
+    pub fn installed_options(&self) -> Option<Options> {
+        let first = self.key(&format!(r"{SUBMENU}\shell\01.{}\command", PRESETS[0].0));
+        let command = win::reg_get_string(&first, "")?;
+        Some(Options {
+            include_background: win::reg_value_exists(&self.key(ON_BACKGROUND), "MUIVerb"),
+            portable: command.contains(" --portable "),
+        })
+    }
+
     fn write(&self, store: &Store, exe: &str, options: Options) -> Result<()> {
         let portable = if options.portable { " --portable" } else { "" };
         let item = |index: usize, name: &str, label: &str, icon: &str, arguments: &str| {
@@ -74,7 +84,7 @@ impl Menu {
             win::reg_set_string(&key, "MUIVerb", label)?;
             win::reg_set_string(&key, "Icon", icon)?;
             win::reg_set_string(&key, "MultiSelectModel", "Player")?;
-            let command = format!(r#""{exe}" {arguments} "%V""#);
+            let command = format!(r#""{exe}" {arguments}"#);
             win::reg_set_string(&format!(r"{key}\command"), "", &command)?;
             Ok(key)
         };
@@ -84,16 +94,23 @@ impl Menu {
             store.folder_icon(color)?;
             let icon = store.swatch_icon(color)?.display().to_string();
             // Without '#', which some shells treat as a comment.
-            let arguments = format!("set --color {}{portable}", color.slug());
+            let arguments = format!(r#"set --color {}{portable} "%V""#, color.slug());
             item(i + 1, name, name, &icon, &arguments)?;
         }
         let next = PRESETS.len() + 1;
         let icon = store.rainbow_icon()?.display().to_string();
-        let custom = item(next, "Custom", "Custom Color...", &icon, &format!("pick{portable}"))?;
+        let pick = format!(r#"pick{portable} "%V""#);
+        let custom = item(next, "Custom", "Custom Color...", &icon, &pick)?;
         win::reg_set_dword(&custom, "CommandFlags", ECF_SEPARATORBEFORE)?;
         // The stock Windows folder.
         let stock = r"%SystemRoot%\System32\imageres.dll,-3";
-        item(next + 1, "Reset", "Reset Default", stock, "reset")?;
+        item(next + 1, "Reset", "Reset Default", stock, r#"reset "%V""#)?;
+        // Two arrows in a circle. This entry has nothing to do with the folder, so
+        // hide it when several are selected instead of starting it for each one.
+        let arrows = r"%SystemRoot%\System32\shell32.dll,-239";
+        let update = item(next + 2, "Update", "Check for Updates...", arrows, "update")?;
+        win::reg_set_dword(&update, "CommandFlags", ECF_SEPARATORBEFORE)?;
+        win::reg_set_string(&update, "MultiSelectModel", "Single")?;
 
         // The entry points come last: the menu shows up only once it is complete.
         let icon = store.folder_icon(PRESETS[5].1)?.display().to_string();

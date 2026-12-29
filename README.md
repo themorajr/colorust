@@ -7,6 +7,7 @@ Change the color of Windows Explorer folders from the right-click menu or the co
 - Two small native programs written in Rust. No administrator rights needed.
 - Nothing stays running: each command does its work and exits.
 - Color icons are created on your own computer. None are downloaded.
+- Updates itself from GitHub, only when you ask it to.
 - Your existing `desktop.ini` settings, such as translated folder names, are kept.
 - Works with spaces, Thai and other Unicode names, emoji and long paths.
 
@@ -38,12 +39,19 @@ Run these in a terminal with `%LOCALAPPDATA%\Programs\folder-color\folder-color.
 | `sync <path> [--clean]` | Recreate portable colors on this computer, for the folder and everything below it |
 | `install-menu [--include-background] [--portable] [--yes]` | Add the right-click menu, optionally also for the empty space inside a folder. Asks first unless you add `--yes` |
 | `uninstall-menu [--purge-cache]` | Remove the menu, optionally with the generated icons |
+| `update [--yes]` | Look for a new version and install it. Asks first unless you add `--yes` |
 | `list-presets` | Show the colors of the menu |
 | `list-cache` | Show the generated icons |
 
 `set`, `pick`, `reset` and `sync` refuse drive roots and Windows system folders unless you add `--force`. In PowerShell, quote the color (`"#E53935"`) or leave out the `#`.
 
 Exit codes: `0` success, `1` failure, `2` wrong usage.
+
+## Update
+
+Right-click a folder and choose **Folder Color > Check for Updates...**, or run `folder-color update`. If there is a new version, it asks, downloads the setup program from [GitHub Releases](https://github.com/themorajr/colorust/releases), checks its SHA-256 hash and installs it. Colored folders keep their color.
+
+Version 1.0.2 and older have no update entry. Install the [latest setup](https://github.com/themorajr/colorust/releases/latest/download/folder-color_setup.exe) over them once.
 
 ## Take colors to another computer
 
@@ -80,7 +88,7 @@ cargo build --release
 ./installer/build.ps1   # needs Inno Setup 6 and WiX Toolset 3
 ```
 
-`tests/explorer.ps1` drives the release build through the real Windows shell, and `tests/installer.ps1` installs and removes both setup programs. They change the context menu of the current user, so run them on a test machine. See also the [design notes](docs/DESIGN.md) and the [manual test checklist](docs/MANUAL_TESTS.md).
+`tests/explorer.ps1` drives the release build through the real Windows shell, and `tests/installer.ps1` installs, updates and removes both setup programs. They change the context menu of the current user, so run them on a test machine. See also the [design notes](docs/DESIGN.md) and the [manual test checklist](docs/MANUAL_TESTS.md).
 
 ## License
 

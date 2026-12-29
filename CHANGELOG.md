@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- **New: update from the menu.** Choose **Folder Color > Check for Updates...**. If there is a new version, one click downloads and installs it. In a terminal, use `folder-color update`.
+- Colored folders keep their color, and the menu keeps its options.
+- The program goes online only when you ask it to look for an update. Nothing runs in the background.
+
+**This version has to be installed by hand once,** because older versions have no update entry: open `folder-color_setup.exe`. `folder-color_setup.msi` installs the same thing for tools that need an MSI package. Use the same kind that you used before.
+
 ## 1.0.2
 
 - Changing the color of a folder again now shows at once. Before, Explorer could keep the old color for about a minute.

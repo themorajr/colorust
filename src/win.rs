@@ -1,5 +1,6 @@
 //! Thin safe wrappers over the Win32 calls used by the rest of the crate.
-//! Apart from the color dialog in `picker`, all `unsafe` code lives here.
+//! Apart from the color dialog in `picker` and WinHTTP in `http`, all `unsafe`
+//! code lives here.
 //!
 //! Every string goes through [`wide`], which owns a NUL-terminated buffer that
 //! outlives the call it is passed to.
@@ -14,10 +15,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
-    ERROR_SHARING_VIOLATION, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WIN32_ERROR,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_MORE_DATA,
+    ERROR_SHARING_VIOLATION, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    WIN32_ERROR,
 };
 use windows::Win32::Globalization::{MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileAttributesW, INVALID_FILE_ATTRIBUTES,
     REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW, SetFileAttributesW,
@@ -26,25 +29,28 @@ use windows::Win32::System::Com::Urlmon::{
     CoInternetCreateSecurityManager, IInternetSecurityManager,
 };
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegDeleteTreeW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RRF_RT_ANY, RRF_RT_REG_SZ,
+    RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, GetProcessTimes, INFINITE, ReleaseMutex, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    FCS_FORCEWRITE, FCSM_ICONFILE, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED,
+    CLSID_ProgressDialog, FCS_FORCEWRITE, FCSM_ICONFILE, FOLDERID_LocalAppData, FOLDERID_System,
+    IProgressDialog, KF_FLAG_DEFAULT, PROGDLG_AUTOTIME, PROGDLG_NOMINIMIZE, SHCNE_ASSOCCHANGED,
     SHCNE_ATTRIBUTES, SHCNE_ID, SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST,
     SHCNF_PATHW, SHChangeNotify, SHFOLDERCUSTOMSETTINGS, SHGetKnownFolderPath,
     SHGetSetFolderCustomSettings,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
+    IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
     MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{GUID, PCWSTR, PWSTR};
 
 pub const READONLY: u32 = 0x1;
 pub const HIDDEN: u32 = 0x2;
@@ -52,7 +58,7 @@ pub const SYSTEM: u32 = 0x4;
 /// Only valid when it is the only attribute.
 const NORMAL: u32 = 0x80;
 
-fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
@@ -61,11 +67,20 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 /// The folder behind `%LOCALAPPDATA%`. The variable itself may be missing or
 /// changed in the environment that a setup program passes on.
 pub fn local_app_data() -> Result<PathBuf> {
+    known_folder(&FOLDERID_LocalAppData)
+}
+
+/// Usually `C:\Windows\System32`.
+pub fn system_dir() -> Result<PathBuf> {
+    known_folder(&FOLDERID_System)
+}
+
+fn known_folder(id: &GUID) -> Result<PathBuf> {
     // SAFETY: no token means the current user. On success the result is a
     // NUL-terminated string that is copied and then freed exactly once.
     unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)
-            .context(|| "cannot find the local application data folder".into())?;
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)
+            .context(|| "cannot find a standard Windows folder".into())?;
         let owned = OsString::from_wide(path.as_wide());
         CoTaskMemFree(Some(path.as_ptr().cast()));
         Ok(owned.into())
@@ -242,6 +257,15 @@ pub fn decode_code_page(bytes: &[u8], code_page: u32) -> Vec<u16> {
     out
 }
 
+pub fn sha256(bytes: &[u8]) -> Result<[u8; 32]> {
+    let mut hash = [0; 32];
+    // SAFETY: the pseudo handle is always valid, the binding passes the slice
+    // lengths, and a SHA-256 hash has 32 bytes.
+    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut hash) };
+    status.ok().context(|| "cannot compute a checksum".into())?;
+    Ok(hash)
+}
+
 // ---- Shell ----
 
 /// Tells open Explorer windows that the folder's icon changed.
@@ -308,6 +332,11 @@ pub fn confirm(text: &str) -> bool {
     message_box(text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
 }
 
+/// Asks a harmless yes/no question. "Yes" is the default button.
+pub fn ask(text: &str) -> bool {
+    message_box(text, MB_YESNO | MB_ICONQUESTION) == IDYES
+}
+
 fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     // An interior NUL would cut the text short, which is harmless.
     let (text, title) = (wide(text), wide("Folder Color"));
@@ -317,7 +346,105 @@ fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     }
 }
 
+/// The progress window that Windows also uses for its own long tasks. It is only
+/// a convenience, so errors are ignored.
+pub struct Progress {
+    dialog: Option<IProgressDialog>,
+    initialized: bool,
+}
+
+impl Progress {
+    pub fn open(text: &str) -> Self {
+        let (title, text) = (wide("Folder Color"), wide(text));
+        // SAFETY: plain COM use on this thread; the strings are NUL-terminated and
+        // copied by the calls. Drop releases the interface before CoUninitialize.
+        unsafe {
+            let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let dialog: Option<IProgressDialog> =
+                CoCreateInstance(&CLSID_ProgressDialog, None, CLSCTX_INPROC_SERVER).ok();
+            if let Some(dialog) = &dialog {
+                let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
+                let _ = dialog.SetLine(1, PCWSTR(text.as_ptr()), false, None);
+                let flags = PROGDLG_AUTOTIME | PROGDLG_NOMINIMIZE;
+                let _ = dialog.StartProgressDialog(None, None, flags, None);
+            }
+            Self { dialog, initialized }
+        }
+    }
+
+    /// Returns false once the user has pressed Cancel.
+    pub fn update(&self, done: u64, total: u64) -> bool {
+        let Some(dialog) = &self.dialog else { return true };
+        // SAFETY: the interface is valid until drop.
+        unsafe {
+            let _ = dialog.SetProgress64(done, total);
+            !dialog.HasUserCancelled().as_bool()
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        // SAFETY: the interface is released before CoUninitialize, which balances
+        // the successful CoInitializeEx on this thread (the type is not Send).
+        unsafe {
+            if let Some(dialog) = self.dialog.take() {
+                let _ = dialog.StopProgressDialog();
+            }
+            if self.initialized {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
 // ---- Registry (HKCU only) ----
+
+/// Reads a string value. An empty `name` is the key's default value.
+pub fn reg_get_string(key: &str, name: &str) -> Option<String> {
+    let (key_w, name_w) = (wide(key), wide(name));
+    let mut buffer = vec![0u16; 1024];
+    loop {
+        let mut size = (buffer.len() * 2) as u32;
+        // SAFETY: strings are NUL-terminated, and `size` is the size of `buffer` in
+        // bytes. The result is NUL-terminated too.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key_w.as_ptr()),
+                PCWSTR(name_w.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if status == ERROR_MORE_DATA {
+            buffer.resize(size as usize / 2 + 1, 0);
+            continue;
+        }
+        check(status).ok()?;
+        let end = buffer.iter().position(|&u| u == 0)?;
+        return Some(String::from_utf16_lossy(&buffer[..end]));
+    }
+}
+
+pub fn reg_value_exists(key: &str, name: &str) -> bool {
+    let (key_w, name_w) = (wide(key), wide(name));
+    // SAFETY: strings are NUL-terminated; without outputs the call only checks.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key_w.as_ptr()),
+            PCWSTR(name_w.as_ptr()),
+            RRF_RT_ANY,
+            None,
+            None,
+            None,
+        )
+    };
+    status.0 == 0
+}
 
 pub fn reg_set_string(key: &str, name: &str, value: &str) -> Result<()> {
     let bytes: Vec<u8> = wide(value).iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -371,19 +498,31 @@ pub struct MutexGuard(HANDLE);
 
 /// Waits until this process holds the mutex `name` in the user's session.
 pub fn lock_mutex(name: &str) -> Result<MutexGuard> {
+    lock_mutex_within(name, INFINITE)?.ok_or_else(|| Error::new("cannot lock mutex"))
+}
+
+/// Like `lock_mutex`, but returns `None` if another process holds the mutex.
+pub fn try_lock_mutex(name: &str) -> Result<Option<MutexGuard>> {
+    lock_mutex_within(name, 0)
+}
+
+fn lock_mutex_within(name: &str, milliseconds: u32) -> Result<Option<MutexGuard>> {
     let name = wide(name);
     // SAFETY: `name` is NUL-terminated and alive for the call.
     let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
         .context(|| "cannot create mutex".into())?;
     // SAFETY: `handle` is a valid mutex handle owned by this function.
-    let status = unsafe { WaitForSingleObject(handle, INFINITE) };
+    let status = unsafe { WaitForSingleObject(handle, milliseconds) };
     if status == WAIT_OBJECT_0 || status == WAIT_ABANDONED {
-        Ok(MutexGuard(handle))
+        return Ok(Some(MutexGuard(handle)));
+    }
+    let error = io::Error::last_os_error();
+    // SAFETY: closes the handle opened above, once.
+    let _ = unsafe { CloseHandle(handle) };
+    if status == WAIT_TIMEOUT {
+        Ok(None)
     } else {
-        let error = Error::new(format!("cannot lock mutex: {}", io::Error::last_os_error()));
-        // SAFETY: closes the handle opened above, once.
-        let _ = unsafe { CloseHandle(handle) };
-        Err(error)
+        Err(Error::new(format!("cannot lock mutex: {error}")))
     }
 }
 

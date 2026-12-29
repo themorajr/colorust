@@ -342,11 +342,12 @@ try {
     Check ($LASTEXITCODE -eq 1 -and -not [Shell]::Submenu($root, @($a))) 'install-menu needs consent'
     & $cli install-menu --include-background --yes
     Check ($LASTEXITCODE -eq 0) 'install-menu succeeds'
-    $expected = 'Red+ Orange+ Yellow+ Green+ Teal+ Blue+ Purple+ Pink+ Slate+ - Custom Color...+ Reset Default+'
+    $expected = 'Red+ Orange+ Yellow+ Green+ Teal+ Blue+ Purple+ Pink+ Slate+ - Custom Color...+ Reset Default+ - Check for Updates...+'
     $labels = [Shell]::Submenu($root, @($a)) -join ' '
     Check ($labels -eq $expected) "menu on a folder: $labels"
 
     $many = New-Folders (1..20 | ForEach-Object { "งาน $_" })
+    Check (([Shell]::Submenu($root, $many) -join ' ') -notlike '*Update*') 'several folders have no update entry'
     [Shell]::Invoke($root, $many, 'Purple')
     Wait-For { -not ($many | Where-Object { (Read-Ini $_) -notmatch 'folder_8e24aa\.ico' }) } 'Purple on 20 selected folders'
     [Shell]::Invoke($root, $many, 'Reset Default')
@@ -374,6 +375,14 @@ try {
     Save-Screen 'error'
     Press-Button 2
     Check ($process.WaitForExit(5000) -and $process.ExitCode -eq 1) 'and the exit code is 1'
+
+    # The update itself is part of installer.ps1. This copy is not installed.
+    [Shell]::Invoke($root, @($a), 'Check for Updates...')
+    Wait-For { @(Get-Dialogs).Count -eq 1 } 'the update entry starts the program'
+    Check (@(Get-Dialogs)[0] -like '*was not installed with the setup program*') 'which explains why it cannot update'
+    Save-Screen 'update'
+    Press-Button 2
+    Wait-For { -not (Get-Gui) } 'and closes'
 
     Start-Process $gui
     Wait-For { @(Get-Dialogs).Count -eq 1 } 'a double-click offers to install'

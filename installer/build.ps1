@@ -1,7 +1,8 @@
 #requires -Version 7
 <#
 Builds folder-color_setup.exe (Inno Setup 6) and folder-color_setup.msi (WiX 3)
-from target/release into target/installer. Both tools are preinstalled on the
+from target/release into target/installer, and folder-color_update.txt, which
+tells installed copies about this version (see src/update.rs). Both tools are preinstalled on the
 GitHub Windows runners.
 #>
 $ErrorActionPreference = 'Stop'
@@ -24,4 +25,7 @@ $wix = Join-Path $env:WIX 'bin'
 & "$wix\light.exe" -nologo -ext WixUIExtension -cultures:en-us -loc setup.wxl -spdb -out "$out\folder-color_setup.msi" "$out\setup.wixobj"
 
 Remove-Item "$out\notice.rtf", "$out\setup.wixobj"
+$files = 'folder-color_setup.exe', 'folder-color_setup.msi'
+$hashes = $files | ForEach-Object { "$((Get-FileHash "$out\$_").Hash.ToLower())  $_" }
+Set-Content "$out\folder-color_update.txt" (@("folder-color $version") + $hashes) -Encoding ascii
 Get-ChildItem $out | Format-Table Name, Length
