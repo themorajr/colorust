@@ -106,7 +106,7 @@ impl Menu {
         let stock = r"%SystemRoot%\System32\imageres.dll,-3";
         item(next + 1, "Reset", "Reset Default", stock, r#"reset "%V""#)?;
         // Two arrows in a circle.
-        let arrows = r"%SystemRoot%\System32\shell32.dll,-239";
+        let arrows = r"%SystemRoot%\System32\shell32.dll,-16739";
         let update = item(next + 2, "Update", "Check for Updates...", arrows, "update")?;
         win::reg_set_dword(&update, "CommandFlags", ECF_SEPARATORBEFORE)?;
 
