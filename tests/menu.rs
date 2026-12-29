@@ -38,7 +38,7 @@ fn install_and_uninstall() {
     assert_eq!(submenu.matches("0x20").count(), 2);
     assert_eq!(submenu.matches("MUIVerb").count(), 12);
     assert_eq!(submenu.matches("Icon").count(), 12);
-    assert_eq!(submenu.matches("Player").count(), 11);
+    assert_eq!(submenu.matches("Player").count(), 12);
     for place in [r"Directory\shell", r"Directory\Background\shell"] {
         let entry = query(&format!(r"{classes}\{place}\FolderColor")).unwrap();
         assert!(entry.contains("ExtendedSubCommandsKey") && entry.contains("FolderColor.Menu"));
