@@ -6,12 +6,15 @@ Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives,
 using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
 public static class L {
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(uint ev, uint flags, string a, IntPtr b);
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct S { public uint size, mask; public IntPtr vid; public string tmpl; public uint c1; public string tip; public uint c2; public IntPtr clsid; public uint flags; public string icon; public uint c3; public int index; public string logo; public uint c4; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct S { public uint size, mask; public IntPtr vid; public string tmpl; public uint c1; public string ver; public string tip; public uint c2; public IntPtr clsid; public uint flags; public string icon; public uint c3; public int index; public string logo; public uint c4; }
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHGetSetFolderCustomSettings(ref S s, string path, uint rw);
   public static void Notify(uint ev, string p, bool flush) { SHChangeNotify(ev, 5u | (flush ? 0x1000u : 0u), p, IntPtr.Zero); }
   public static int Custom(string p, string icon) { var s = new S { mask = 0x10, icon = icon, index = 0 }; s.size = (uint)Marshal.SizeOf<S>(); return SHGetSetFolderCustomSettings(ref s, p, 2); }
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int Shell_GetCachedImageIndexW(string p, int i, uint f);
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHUpdateImageW(string p, int i, uint f, int image);
+  [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(uint ev, uint flags, string a, string b);
+  public static void Rename(string p) { SHChangeNotify(0x20000, 0x1005, p, p); }
+  public static void Assoc() { SHChangeNotify(0x8000000, 0x1000, null, IntPtr.Zero); }
   public static int UpdateImage(string icon) { int n = Shell_GetCachedImageIndexW(icon, 0, 0); SHUpdateImageW(icon, 0, 0, n); return n; }
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   public static int Count(Bitmap b, Graphics g, int rgb) {
@@ -55,28 +58,33 @@ function Get-Pixel([int] $i) {
   $best
 }
 function Old($f) { if ((Test-Path "$f\desktop.ini") -and (Get-Content "$f\desktop.ini" -Raw) -match 'IconResource=(.*),0') { $Matches[1] } }
+function Api($f, $c) { $script:hr = '{0:x}' -f [L]::Custom($f, "$icons\folder_$c.ico") }
 $ways = [ordered]@{
-  'program' = { param($f, $c) & $cli set $f --color $c | Out-Null }
-  'program + UPDATEITEM after 1 s' = { param($f, $c) & $cli set $f --color $c | Out-Null; Start-Sleep 1; [L]::Notify(0x2000, $f, $true) }
-  'program + SHUpdateImage' = { param($f, $c) $o = Old $f; & $cli set $f --color $c | Out-Null; if ($o) { [void][L]::UpdateImage($o) } }
-  'SHUpdateImage, UPDATEITEM' = { param($f, $c) $o = Old $f; Write-Ini $f $c; if ($o) { [void][L]::UpdateImage($o) }; [L]::Notify(0x2000, $f, $true) }
-  'toggle read-only' = { param($f, $c) [IO.File]::SetAttributes($f, 'Directory'); [L]::Notify(0x800, $f, $true); Write-Ini $f $c; [L]::Notify(0x800, $f, $true) }
-  'delete ini first' = { param($f, $c) if (Old $f) { & $cli reset $f | Out-Null }; & $cli set $f --color $c | Out-Null }
-  'delete ini, 300 ms' = { param($f, $c) if (Old $f) { & $cli reset $f | Out-Null; Start-Sleep -Milliseconds 300 }; & $cli set $f --color $c | Out-Null }
-  'program, 25 s apart' = { param($f, $c) & $cli set $f --color $c | Out-Null }
+  'API after program' = { param($f, $c) & $cli set $f --color $c | Out-Null; Api $f $c }
+  'API alone' = { param($f, $c) Api $f $c }
+  'API, UPDATEITEM' = { param($f, $c) Api $f $c; [L]::Notify(0x2000, $f, $true) }
+  'ASSOCCHANGED after program' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Assoc() }
+  'RMDIR + MKDIR' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Notify(0x10, $f, $true); [L]::Notify(0x8, $f, $true) }
+  'RENAMEFOLDER to itself' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Rename($f) }
+  'IconFile and IconResource in turn' = { param($f, $c) Write-Ini $f $c
+    if ($k % 2) { $x = "$f\desktop.ini"; [IO.File]::SetAttributes($x, 'Normal'); [IO.File]::WriteAllText($x, "[.ShellClassInfo]`r`nIconFile=$icons\folder_$c.ico`r`nIconIndex=0`r`n", [Text.Encoding]::Unicode); [IO.File]::SetAttributes($x, 'Hidden, System') }
+    [L]::Notify(0x2000, $f, $true) }
+  'UPDATEITEM each second' = { param($f, $c) & $cli set $f --color $c | Out-Null }
 }
 $n = 0; $i = 0
 foreach ($way in $ways.Keys) {
   $f = $folders[$i]
-  $times = foreach ($k in 1..5) {
+  $times = foreach ($k in 1..4) {
     $c = $colors[$n++ % 7]; $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Get-Pixel $i; $log = $seen.Substring(0, 2)
     & $ways[$way] $f $c
     $log += " ran=$($clock.ElapsedMilliseconds)"
-    while ($clock.ElapsedMilliseconds -lt 10000) { $p = Get-Pixel $i; if ($p -ne $seen) { $seen = $p; $log += " $($p.Substring(0, 2))@$($clock.ElapsedMilliseconds)" }; if ($p -eq $c) { break } }
+    $limit = if ($way -match 'each second') { 90000 } else { 4000 }; $next = 1000
+    while ($clock.ElapsedMilliseconds -lt $limit) { if ($limit -gt 9999 -and $clock.ElapsedMilliseconds -gt $next) { $next += 1000; [L]::Notify(0x2000, $f, $true) }; $p = Get-Pixel $i; if ($p -ne $seen) { $seen = $p; $log += " $($p.Substring(0, 2))@$($clock.ElapsedMilliseconds)" }; if ($p -eq $c) { break } }
     "[$log want $($c.Substring(0, 2))]"
     Start-Sleep $(if ($way -match '25 s') { 25 } else { 2 })
   }
   '{0,-32} {1}' -f $way, ($times -join ' ') | Write-Host
+  if ($way -match 'API') { "hr=$hr"; Get-Content "$f\desktop.ini" }
   $i++
 }
 $ms = [IO.MemoryStream]::new(); [void][L]::Count($bmp, $g, 0); $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg)
