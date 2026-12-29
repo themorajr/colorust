@@ -25,6 +25,7 @@ After the edit, `SHChangeNotify` refreshes open windows.
 Since June 2026 (KB5103160) Explorer ignores a `desktop.ini` that carries a Mark of the Web or is on an untrusted network location.
 
 - **Everything is created locally.** No icon ships with the program. Installing asks for consent, then generates the icons in `%LOCALAPPDATA%\folder-color\icons`. `desktop.ini` only points to them.
+- **Two thin setup programs.** `folder-color_setup.exe` (Inno Setup) and `folder-color_setup.msi` (WiX) copy the programs for the current user and then run `folder-color-gui install-menu --yes`, after the user accepted the notice in `installer/notice.txt`. All menu and icon logic stays in the program itself.
 - **Portable colors travel as data.** `.folder-color.json` holds a version and a color, nothing else. `sync` validates the color and creates the icon and `desktop.ini` on the new computer. An icon or path that arrives with a folder is never used.
 - **A marked `desktop.ini` is replaced, not unblocked.** Unblocking would also vouch for entries that this tool did not write. After consent (a question in the GUI, `--clean` on the command line) a new file takes its place, with none of the old content. Every other `desktop.ini` keeps its settings.
 - **Network trust belongs to Windows.** The program asks Windows for the security zone of the location and only reports the problem.

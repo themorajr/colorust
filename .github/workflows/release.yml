@@ -38,30 +38,33 @@ jobs:
         run: cargo build --locked --release
       - name: Explorer test
         run: ./tests/explorer.ps1 -Bin target/release
-      - name: Package
+      - name: Build the setup programs
+        run: ./installer/build.ps1
+      - name: Setup test
         run: |
-          $name = "folder-color-$env:GITHUB_REF_NAME-x86_64-pc-windows-msvc"
-          New-Item -ItemType Directory "dist/$name" | Out-Null
-          Copy-Item target/release/folder-color.exe, target/release/folder-color-gui.exe, README.md, LICENSE "dist/$name"
-          Compress-Archive "dist/$name" "dist/$name.zip"
-          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name.zip" | Set-Content -NoNewline "dist/$name.zip.sha256"
+          # Windows Server blocks per-user MSI packages by default. Windows 10 and 11 allow them.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Force $policy | Out-Null
+          Set-ItemProperty $policy DisableMSI 0 -Type DWord
+          ./tests/installer.ps1 -Setup target/installer -AsStandardUser
+      - name: Release notes
+        run: |
           # The changelog section of this version becomes the release text.
           $section = "(?ms)^## $([regex]::Escape($env:GITHUB_REF_NAME.TrimStart('v')))\b[^\n]*\n(.*?)(?=^## |\z)"
           $notes = [regex]::Match((Get-Content CHANGELOG.md -Raw), $section).Groups[1].Value.Trim()
           if (-not $notes) { throw "CHANGELOG.md has no section for this version" }
-          $notes | Set-Content dist/notes.md
+          $notes | Set-Content target/notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = Get-ChildItem dist/*.zip, dist/*.sha256
+          $files = Get-ChildItem target/installer/folder-color_setup.exe, target/installer/folder-color_setup.msi
           $title = "folder-color $env:GITHUB_REF_NAME"
           # The release already exists if the tag was created on the Releases page.
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:GITHUB_REF_NAME $files --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME $files --verify-tag --title $title --notes-file dist/notes.md
+            gh release create $env:GITHUB_REF_NAME $files --verify-tag --title $title --notes-file target/notes.md
           }
           exit $LASTEXITCODE

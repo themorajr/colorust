@@ -1,0 +1,10 @@
+Folder Color will do the following on this computer, for your user account only:
+
+  - Install two small programs.
+  - Create its color icons, in %LOCALAPPDATA%\folder-color\icons.
+  - Add a "Folder Color" menu to the right-click menu of folders.
+
+No folder is changed until you choose a color for it. No desktop.ini file is touched during installation. Nothing runs in the background, and nothing is downloaded.
+
+Folder Color is free software under the MIT License and comes without warranty.
+https://github.com/themorajr/colorust

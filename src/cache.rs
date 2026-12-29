@@ -2,7 +2,7 @@
 
 use crate::color::Rgb;
 use crate::error::{Context, Error, Result};
-use crate::icon;
+use crate::{icon, win};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,12 +23,8 @@ pub struct CachedIcon {
 }
 
 impl Store {
-    pub fn from_env() -> Result<Self> {
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .map(|p| Self::at(p.join("folder-color")))
-            .ok_or_else(|| Error::new("%LOCALAPPDATA% is not set to an absolute path"))
+    pub fn for_user() -> Result<Self> {
+        Ok(Self::at(win::local_app_data()?.join("folder-color")))
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {

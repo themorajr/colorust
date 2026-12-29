@@ -42,10 +42,19 @@ jobs:
           Get-Item target/release/folder-color*.exe | Format-Table Name, Length
       - name: Explorer test
         run: ./tests/explorer.ps1 -Bin target/release -Screenshots target/screenshots
+      - name: Build the setup programs
+        run: ./installer/build.ps1
+      - name: Setup test
+        run: |
+          # Windows Server blocks per-user MSI packages by default. Windows 10 and 11 allow them.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Force $policy | Out-Null
+          Set-ItemProperty $policy DisableMSI 0 -Type DWord
+          ./tests/installer.ps1 -Setup target/installer -AsStandardUser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: folder-color-x86_64-pc-windows-msvc
-          path: target/release/folder-color*.exe
+          name: setup
+          path: target/installer/folder-color_setup.*
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

@@ -8,10 +8,13 @@ use crate::error::{Context, Error, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::thread;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WIN32_ERROR,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
+    ERROR_SHARING_VIOLATION, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WIN32_ERROR,
 };
 use windows::Win32::Globalization::{MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
 use windows::Win32::Storage::FileSystem::{
@@ -21,7 +24,9 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::Urlmon::{
     CoInternetCreateSecurityManager, IInternetSecurityManager,
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegDeleteTreeW, RegSetKeyValueW,
 };
@@ -29,8 +34,9 @@ use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, GetProcessTimes, INFINITE, ReleaseMutex, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_ID, SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH,
-    SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+    FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_ID,
+    SHCNE_UPDATEDIR, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+    SHGetKnownFolderPath,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
@@ -49,6 +55,20 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 }
 
 // ---- Paths ----
+
+/// The folder behind `%LOCALAPPDATA%`. The variable itself may be missing or
+/// changed in the environment that a setup program passes on.
+pub fn local_app_data() -> Result<PathBuf> {
+    // SAFETY: no token means the current user. On success the result is a
+    // NUL-terminated string that is copied and then freed exactly once.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)
+            .context(|| "cannot find the local application data folder".into())?;
+        let owned = OsString::from_wide(path.as_wide());
+        CoTaskMemFree(Some(path.as_ptr().cast()));
+        Ok(owned.into())
+    }
+}
 
 /// Drops a `\\?\` or `\\?\UNC\` prefix, which Explorer does not understand.
 pub fn strip_verbatim(path: &Path) -> PathBuf {
@@ -157,6 +177,26 @@ pub fn set_attributes(path: &Path, attributes: u32) -> io::Result<()> {
     let attributes = FILE_FLAGS_AND_ATTRIBUTES(if attributes == 0 { NORMAL } else { attributes });
     // SAFETY: `path` is NUL-terminated and alive for the call.
     unsafe { SetFileAttributesW(PCWSTR(path.as_ptr()), attributes) }.map_err(io::Error::from)
+}
+
+/// Repeats `action` for up to a second while another program has the file open.
+/// Explorer, search and virus scanners all read a new `desktop.ini` for a moment.
+pub fn retry_while_busy<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    // Replacing an open file reports "access denied" instead of a sharing error.
+    const BUSY: [WIN32_ERROR; 3] =
+        [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_ACCESS_DENIED];
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match action() {
+            Err(e)
+                if BUSY.iter().any(|busy| e.raw_os_error() == Some(busy.0 as i32))
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Swaps `new` into the place of the existing file `target`. `ReplaceFileW`

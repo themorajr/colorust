@@ -181,7 +181,7 @@ public static class Shell {
         return info.Icon;
     }
 
-    /// Visible windows of the given processes, as "class|title|handle".
+    /// Visible windows of the given processes, as "class|title|text|handle".
     public static string[] Windows(int[] pids) {
         var found = new List<string>();
         EnumWindows((hwnd, _) => {
@@ -189,7 +189,11 @@ public static class Shell {
             if (IsWindowVisible(hwnd) && pids.Contains((int)pid)) {
                 var title = new StringBuilder(256); GetWindowText(hwnd, title, 256);
                 var name = new StringBuilder(256); GetClassName(hwnd, name, 256);
-                found.Add($"{name}|{title}|{hwnd}");
+                var text = new StringBuilder(1024);
+                for (var c = FindWindowEx(hwnd, IntPtr.Zero, "Static", null); c != IntPtr.Zero; c = FindWindowEx(hwnd, c, "Static", null)) {
+                    var part = new StringBuilder(1024); GetWindowText(c, part, 1024); text.Append(part);
+                }
+                found.Add($"{name}|{title}|{text}|{hwnd}");
             }
             return true;
         }, IntPtr.Zero);
@@ -211,15 +215,29 @@ function Check([bool] $ok, [string] $what) {
 function Wait-For([scriptblock] $condition, [string] $what, [int] $seconds = 20) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while (-not (& $condition)) {
-        if ((Get-Date) -gt $deadline) { throw "FAILED: timed out waiting for: $what" }
+        if ((Get-Date) -gt $deadline) {
+            $open = [Shell]::Windows([int[]]@(Get-Process folder-color-gui -ErrorAction Ignore | ForEach-Object Id))
+            throw "FAILED: timed out waiting for: $what`
+Open windows: $($open -join '; ')"
+        }
         Start-Sleep -Milliseconds 100
     }
     Write-Host "ok  $what"
 }
 
+# Reads without getting in the way of the program, which may be writing right now.
 function Read-Ini([string] $folder) {
-    $file = Join-Path $folder 'desktop.ini'
-    if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
+    foreach ($try in 1..50) {
+        try {
+            $file = [IO.File]::Open((Join-Path $folder 'desktop.ini'), 'Open', 'Read', 'ReadWrite, Delete')
+            try { return [IO.StreamReader]::new($file, $true).ReadToEnd() } finally { $file.Dispose() }
+        } catch [IO.FileNotFoundException] {
+            return ''
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    throw "FAILED: cannot read desktop.ini in $folder"
 }
 
 # The color in the middle of the icon that the shell shows for a folder.
