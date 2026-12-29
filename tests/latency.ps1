@@ -15,6 +15,7 @@ public static class L {
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(uint ev, uint flags, string a, string b);
   public static void Rename(string p) { SHChangeNotify(0x20000, 0x1005, p, p); }
   public static void Assoc() { SHChangeNotify(0x8000000, 0x1000, null, IntPtr.Zero); }
+  public static int Bare(string p, uint mask, uint rw) { var s = new S { mask = mask }; s.size = (uint)Marshal.SizeOf<S>(); return SHGetSetFolderCustomSettings(ref s, p, rw); }
   public static int UpdateImage(string icon) { int n = Shell_GetCachedImageIndexW(icon, 0, 0); SHUpdateImageW(icon, 0, 0, n); return n; }
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   public static int Count(Bitmap b, Graphics g, int rgb) {
@@ -59,17 +60,19 @@ function Get-Pixel([int] $i) {
 }
 function Old($f) { if ((Test-Path "$f\desktop.ini") -and (Get-Content "$f\desktop.ini" -Raw) -match 'IconResource=(.*),0') { $Matches[1] } }
 function Api($f, $c) { $script:hr = '{0:x}' -f [L]::Custom($f, "$icons\folder_$c.ico") }
+function Hr($x) { $script:hr = '{0:x}' -f $x }
+$dummy = (New-Item -ItemType Directory "$root-dummy").FullName
+$keep = "[.ShellClassInfo]`r`nInfoTip=ทดสอบ`r`nLocalizedResourceName=ชื่อ`r`n[ViewState]`r`nMode=`r`n"
+function Seed($f, $enc) { $x = "$f\desktop.ini"; if (-not (Test-Path $x)) { [IO.File]::WriteAllText($x, $keep, $enc) } }
 $ways = [ordered]@{
-  'API after program' = { param($f, $c) & $cli set $f --color $c | Out-Null; Api $f $c }
-  'API alone' = { param($f, $c) Api $f $c }
-  'API, UPDATEITEM' = { param($f, $c) Api $f $c; [L]::Notify(0x2000, $f, $true) }
-  'ASSOCCHANGED after program' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Assoc() }
-  'RMDIR + MKDIR' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Notify(0x10, $f, $true); [L]::Notify(0x8, $f, $true) }
-  'RENAMEFOLDER to itself' = { param($f, $c) & $cli set $f --color $c | Out-Null; [L]::Rename($f) }
-  'IconFile and IconResource in turn' = { param($f, $c) Write-Ini $f $c
-    if ($k % 2) { $x = "$f\desktop.ini"; [IO.File]::SetAttributes($x, 'Normal'); [IO.File]::WriteAllText($x, "[.ShellClassInfo]`r`nIconFile=$icons\folder_$c.ico`r`nIconIndex=0`r`n", [Text.Encoding]::Unicode); [IO.File]::SetAttributes($x, 'Hidden, System') }
-    [L]::Notify(0x2000, $f, $true) }
-  'UPDATEITEM each second' = { param($f, $c) & $cli set $f --color $c | Out-Null }
+  'mask 0 write, notify' = { param($f, $c) & $cli set $f --color $c | Out-Null; Hr ([L]::Bare($f, 0, 2)); [L]::Notify(0x2000, $f, $true) }
+  'read, notify' = { param($f, $c) & $cli set $f --color $c | Out-Null; Hr ([L]::Bare($f, 0, 1)); [L]::Notify(0x2000, $f, $true) }
+  'other folder, notify' = { param($f, $c) & $cli set $f --color $c | Out-Null; Api $dummy $c; [L]::Notify(0x2000, $f, $true) }
+  'API before program' = { param($f, $c) Api $f $c; & $cli set $f --color $c | Out-Null }
+  'infotip mask only' = { param($f, $c) & $cli set $f --color $c | Out-Null; Hr ([L]::Bare($f, 4, 2)); [L]::Notify(0x2000, $f, $true) }
+  'UTF-8 BOM, API after' = { param($f, $c) Seed $f ([Text.UTF8Encoding]::new($true)); & $cli set $f --color $c | Out-Null; $script:was = [Convert]::ToHexString([IO.File]::ReadAllBytes("$f\desktop.ini")); Api $f $c }
+  'UTF-16, API after' = { param($f, $c) Seed $f ([Text.Encoding]::Unicode); & $cli set $f --color $c | Out-Null; $script:was = [Convert]::ToHexString([IO.File]::ReadAllBytes("$f\desktop.ini")); Api $f $c }
+  'reset with other keys, then set' = { param($f, $c) Seed $f ([Text.Encoding]::Unicode); if ($k -gt 1) { & $cli reset $f | Out-Null; $q = [Diagnostics.Stopwatch]::StartNew(); while ($q.ElapsedMilliseconds -lt 1500) { $script:shown = Get-Pixel $i } ; Write-Host "after reset shows $shown" }; & $cli set $f --color $c | Out-Null }
 }
 $n = 0; $i = 0
 foreach ($way in $ways.Keys) {
@@ -84,7 +87,9 @@ foreach ($way in $ways.Keys) {
     Start-Sleep $(if ($way -match '25 s') { 25 } else { 2 })
   }
   '{0,-32} {1}' -f $way, ($times -join ' ') | Write-Host
-  if ($way -match 'API') { "hr=$hr"; Get-Content "$f\desktop.ini" }
+  "hr=$hr attrs=$((Get-Item -Force $f).Attributes) / $((Get-Item -Force "$f\desktop.ini").Attributes)"
+  if ($way -match 'API after') { "bytes same: $($was -eq [Convert]::ToHexString([IO.File]::ReadAllBytes("$f\desktop.ini")))" }
+  Get-Content "$f\desktop.ini" | ForEach-Object { "   | $_" }
   $i++
 }
 $ms = [IO.MemoryStream]::new(); [void][L]::Count($bmp, $g, 0); $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg)
