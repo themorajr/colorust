@@ -2,13 +2,46 @@
 <#
 Installs, uses, reinstalls and removes both setup programs. It changes the current
 user's context menu, so use it on CI or a test machine only.
+
+-AsStandardUser runs the test in a temporary account without administrator rights.
+Creating that account does need them.
 #>
-param([Parameter(Mandatory)] [string] $Setup)
+param([Parameter(Mandatory)] [string] $Setup, [switch] $AsStandardUser)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
-$app = "$env:LOCALAPPDATA\Programs\folder-color"
-$icons = "$env:LOCALAPPDATA\folder-color\icons"
+if ($AsStandardUser) {
+    $name = 'folder-color-test'
+    $share = Join-Path $env:PUBLIC $name
+    $password = ConvertTo-SecureString "Aa1!$(New-Guid)" -AsPlainText -Force
+    New-LocalUser $name -Password $password | Add-LocalGroupMember -Group Users
+    try {
+        New-Item -ItemType Directory -Force $share | Out-Null
+        Copy-Item "$Setup/folder-color_setup.*", $PSCommandPath $share
+        $process = Start-Process (Get-Process -Id $PID).Path '-NoProfile', '-File', "$share\installer.ps1", '-Setup', $share `
+            -Credential ([pscredential]::new($name, $password)) -LoadUserProfile -WorkingDirectory $share `
+            -RedirectStandardOutput "$env:TEMP\setup-test.txt" -RedirectStandardError "$env:TEMP\setup-test-errors.txt" -PassThru
+        $null = $process.Handle # keeps the exit code available
+        $finished = $process.WaitForExit(240000)
+        Get-Content "$env:TEMP\setup-test.txt", "$env:TEMP\setup-test-errors.txt"
+        if (-not $finished) { throw 'The setup test did not finish' }
+        if ($process.ExitCode -ne 0) { throw "The setup test failed ($($process.ExitCode))" }
+    } finally {
+        Remove-LocalUser $name
+        Remove-Item -Recurse -Force $share -ErrorAction Ignore
+    }
+    return
+}
+
+# Not the variables: a process started for another user inherits the wrong ones.
+$local = [Environment]::GetFolderPath('LocalApplicationData')
+$env:TEMP = $env:TMP = "$local\Temp"
+$log = "$env:TEMP\folder-color-install.log"
+$admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+Write-Host "Running as $([Environment]::UserName), administrator: $admin"
+
+$app = "$local\Programs\folder-color"
+$icons = "$local\folder-color\icons"
 $menu = 'HKCU:\Software\Classes\FolderColor.Menu\shell'
 $places = 'HKCU:\Software\Classes\Directory\shell\FolderColor', 'HKCU:\Software\Classes\Directory\Background\shell\FolderColor'
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'setup ทดสอบ'
@@ -42,7 +75,7 @@ $kinds = [ordered]@{
         }
     }
     'setup.msi' = @{
-        Install = { Invoke-Setup 'msiexec.exe' '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$Setup\install.log`"" }
+        Install = { Invoke-Setup 'msiexec.exe' '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$log`"" }
         Remove  = { Invoke-Setup 'msiexec.exe' '/x', "`"$msi`"", '/qn', '/norestart' }
     }
 }
@@ -63,7 +96,10 @@ try {
             Check ((Get-ChildItem "$icons\folder_*.ico").Count -eq 9) "${round}: the icons are created"
         }
         Check (@(Get-Entries).Count -eq 1) 'Windows lists the program once'
-        Check (@(Get-Entries)[0].PSPath -like '*HKEY_CURRENT_USER*') 'for the current user only'
+        # Windows Installer lists programs in HKLM when an administrator runs it.
+        if (-not $admin) {
+            Check (@(Get-Entries)[0].PSPath -like '*HKEY_CURRENT_USER*') 'for the current user only'
+        }
         & "$app\folder-color.exe" set $folder --color e53935
         Check ($LASTEXITCODE -eq 0) 'the installed program works'
 
@@ -74,10 +110,10 @@ try {
         Check (@(Get-Entries).Count -eq 0) 'and Windows no longer lists it'
     }
 } catch {
-    Get-Content "$Setup\install.log" -Tail 60 -ErrorAction Ignore
+    Get-Content "$log" -Tail 60 -ErrorAction Ignore
     throw
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $folder -ErrorAction Ignore
-    Remove-Item -Force "$Setup\install.log" -ErrorAction Ignore
+    Remove-Item -Force "$log" -ErrorAction Ignore
 }
 Write-Host "`nAll checks passed."

@@ -41,7 +41,7 @@ jobs:
       - name: Build the setup programs
         run: ./installer/build.ps1
       - name: Setup test
-        run: ./tests/installer.ps1 -Setup target/installer
+        run: ./tests/installer.ps1 -Setup target/installer -AsStandardUser
       - name: Release notes
         run: |
           # The changelog section of this version becomes the release text.

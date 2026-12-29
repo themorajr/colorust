@@ -44,31 +44,8 @@ jobs:
         run: ./tests/explorer.ps1 -Bin target/release -Screenshots target/screenshots
       - name: Build the setup programs
         run: ./installer/build.ps1
-      - name: TEMP wizard screenshots
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
-            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-            $ms = [IO.MemoryStream]::new(); $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg)
-            $t = [Convert]::ToBase64String($ms.ToArray())
-            for ($i = 0; $i -lt $t.Length; $i += 4000) { "SHOT $name " + $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }
-          }
-          $w = New-Object -ComObject WScript.Shell
-          $p = Start-Process target/installer/folder-color_setup.exe -PassThru
-          Start-Sleep 6; Shot exe1
-          $w.SendKeys('%a'); Start-Sleep 1; $w.SendKeys('{ENTER}'); Start-Sleep 10; Shot exe2
-          $w.SendKeys('{ENTER}'); Start-Sleep 3
-          Start-Process "$env:LOCALAPPDATA/Programs/folder-color/unins000.exe" '/VERYSILENT' -Wait; Start-Sleep 4
-          $p = Start-Process msiexec '/i', "$pwd\target\installer\folder-color_setup.msi" -PassThru
-          Start-Sleep 6; Shot msi1
-          $w.SendKeys('%a'); Start-Sleep 1; $w.SendKeys('%i'); Start-Sleep 12; Shot msi2
-          $w.SendKeys('{ENTER}'); Start-Sleep 3
-          Start-Process msiexec '/x', "$pwd\target\installer\folder-color_setup.msi", '/qn' -Wait
-          Get-Process folder-color*, unins* -ErrorAction Ignore | Stop-Process -Force
       - name: Setup test
-        run: ./tests/installer.ps1 -Setup target/installer
+        run: ./tests/installer.ps1 -Setup target/installer -AsStandardUser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: setup
