@@ -10,6 +10,9 @@ public static class L {
   [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHGetSetFolderCustomSettings(ref S s, string path, uint rw);
   public static void Notify(uint ev, string p, bool flush) { SHChangeNotify(ev, 5u | (flush ? 0x1000u : 0u), p, IntPtr.Zero); }
   public static int Custom(string p, string icon) { var s = new S { mask = 0x10, icon = icon, index = 0 }; s.size = (uint)Marshal.SizeOf<S>(); return SHGetSetFolderCustomSettings(ref s, p, 2); }
+  [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int Shell_GetCachedImageIndexW(string p, int i, uint f);
+  [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHUpdateImageW(string p, int i, uint f, int image);
+  public static int UpdateImage(string icon) { int n = Shell_GetCachedImageIndexW(icon, 0, 0); SHUpdateImageW(icon, 0, 0, n); return n; }
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   public static int Count(Bitmap b, Graphics g, int rgb) {
     g.CopyFromScreen(0, 0, 0, 0, b.Size);
@@ -42,34 +45,39 @@ function Write-Ini($folder, $c) {
   [IO.File]::WriteAllText($f, "[.ShellClassInfo]`r`nIconResource=$icons\folder_$c.ico,0`r`n", [Text.Encoding]::Unicode)
   [IO.File]::SetAttributes($f, 'Hidden, System'); [IO.File]::SetAttributes($folder, 'Directory, ReadOnly')
 }
-$ways = [ordered]@{
-  'program'              = { param($f, $c) & $cli set $f --color $c | Out-Null }
-  'ini, no notify'       = { param($f, $c) Write-Ini $f $c }
-  'ini + 3 events flush' = { param($f, $c) Write-Ini $f $c; foreach ($e in 0x800, 0x2000, 0x1000) { [L]::Notify($e, $f, $true) } }
-  'ini + UPDATEITEM'     = { param($f, $c) Write-Ini $f $c; [L]::Notify(0x2000, $f, $true) }
-  'ini + ATTRIBUTES'     = { param($f, $c) Write-Ini $f $c; [L]::Notify(0x800, $f, $true) }
-  'ini + UPDATEDIR parent' = { param($f, $c) Write-Ini $f $c; [L]::Notify(0x1000, (Split-Path $f), $true) }
-  'ini + RENAMEFOLDER-less all+parent' = { param($f, $c) Write-Ini $f $c; foreach ($e in 0x800, 0x2000) { [L]::Notify($e, $f, $true) }; [L]::Notify(0x1000, (Split-Path $f), $true) }
-  'SHGetSetFolderCustomSettings' = { param($f, $c) [void][L]::Custom($f, "$icons\folder_$c.ico") }
+function Get-Pixel([int] $i) {
+  $script:one ??= [Drawing.Bitmap]::new(1, 1); $script:og ??= [Drawing.Graphics]::FromImage($script:one)
+  $script:og.CopyFromScreen(356 + 122 * ($i % 5), 272 + 117 * [Math]::Floor($i / 5), 0, 0, $script:one.Size)
+  $p = $script:one.GetPixel(0, 0); $best = '?'; $min = 60
+  foreach ($c in $colors + 'ffd968') { $v = [Convert]::ToInt32($c, 16)
+    $d = [Math]::Abs($p.R - ($v -shr 16)) + [Math]::Abs($p.G - ($v -shr 8 -band 255)) + [Math]::Abs($p.B - ($v -band 255))
+    if ($d -lt $min) { $min = $d; $best = $c } }
+  $best
 }
-$n = 0
-foreach ($pass in 'first color', 'change color') {
-  Write-Host "== $pass"
-  $i = 0
-  foreach ($way in $ways.Keys) {
-    $times = foreach ($k in 1..$(if ($pass -eq 'first color') { 1 } else { 4 })) {
-      $f = $folders[$i]; $c = $colors[$n++ % 7]; $rgb = [Convert]::ToInt32($c, 16)
-      $before = [L]::Count($bmp, $g, $rgb)
-      $clock = [Diagnostics.Stopwatch]::StartNew()
-      & $ways[$way] $f $c
-      $ran = $clock.ElapsedMilliseconds
-      while ([L]::Count($bmp, $g, $rgb) -lt $before + 1500 -and $clock.ElapsedMilliseconds -lt 12000) { }
-      "$ran/$($clock.ElapsedMilliseconds)"
-      Start-Sleep -Milliseconds 1500
-    }
-    '{0,-40} {1}' -f $way, ($times -join '  ') | Write-Host
-    $i++
+function Old($f) { if ((Test-Path "$f\desktop.ini") -and (Get-Content "$f\desktop.ini" -Raw) -match 'IconResource=(.*),0') { $Matches[1] } }
+$ways = [ordered]@{
+  'program' = { param($f, $c) & $cli set $f --color $c | Out-Null }
+  'program + UPDATEITEM after 1 s' = { param($f, $c) & $cli set $f --color $c | Out-Null; Start-Sleep 1; [L]::Notify(0x2000, $f, $true) }
+  'program + SHUpdateImage' = { param($f, $c) $o = Old $f; & $cli set $f --color $c | Out-Null; if ($o) { [void][L]::UpdateImage($o) } }
+  'SHUpdateImage, UPDATEITEM' = { param($f, $c) $o = Old $f; Write-Ini $f $c; if ($o) { [void][L]::UpdateImage($o) }; [L]::Notify(0x2000, $f, $true) }
+  'toggle read-only' = { param($f, $c) [IO.File]::SetAttributes($f, 'Directory'); [L]::Notify(0x800, $f, $true); Write-Ini $f $c; [L]::Notify(0x800, $f, $true) }
+  'delete ini first' = { param($f, $c) if (Old $f) { & $cli reset $f | Out-Null }; & $cli set $f --color $c | Out-Null }
+  'delete ini, 300 ms' = { param($f, $c) if (Old $f) { & $cli reset $f | Out-Null; Start-Sleep -Milliseconds 300 }; & $cli set $f --color $c | Out-Null }
+  'program, 25 s apart' = { param($f, $c) & $cli set $f --color $c | Out-Null }
+}
+$n = 0; $i = 0
+foreach ($way in $ways.Keys) {
+  $f = $folders[$i]
+  $times = foreach ($k in 1..5) {
+    $c = $colors[$n++ % 7]; $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Get-Pixel $i; $log = $seen.Substring(0, 2)
+    & $ways[$way] $f $c
+    $log += " ran=$($clock.ElapsedMilliseconds)"
+    while ($clock.ElapsedMilliseconds -lt 10000) { $p = Get-Pixel $i; if ($p -ne $seen) { $seen = $p; $log += " $($p.Substring(0, 2))@$($clock.ElapsedMilliseconds)" }; if ($p -eq $c) { break } }
+    "[$log want $($c.Substring(0, 2))]"
+    Start-Sleep $(if ($way -match '25 s') { 25 } else { 2 })
   }
+  '{0,-32} {1}' -f $way, ($times -join ' ') | Write-Host
+  $i++
 }
 $ms = [IO.MemoryStream]::new(); [void][L]::Count($bmp, $g, 0); $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg)
 $t = [Convert]::ToBase64String($ms.ToArray())

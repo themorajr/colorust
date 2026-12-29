@@ -62,14 +62,3 @@ jobs:
           New-Item -Force $policy | Out-Null
           Set-ItemProperty $policy DisableMSI 0 -Type DWord
           ./tests/installer.ps1 -Setup target/installer -AsStandardUser
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: setup
-          path: target/installer/folder-color_setup.*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: explorer-screenshots
-          path: target/screenshots
-          if-no-files-found: ignore
