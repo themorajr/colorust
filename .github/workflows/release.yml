@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -Vv
+      - name: Check that the tag matches Cargo.toml
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version"
+          }
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --locked --release
+      - name: Explorer test
+        run: ./tests/explorer.ps1 -Bin target/release
+      - name: Package
+        run: |
+          $name = "folder-color-$env:GITHUB_REF_NAME-x86_64-pc-windows-msvc"
+          New-Item -ItemType Directory "dist/$name" | Out-Null
+          Copy-Item target/release/folder-color.exe, target/release/folder-color-gui.exe, README.md, LICENSE "dist/$name"
+          Compress-Archive "dist/$name" "dist/$name.zip"
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content -NoNewline "dist/$name.zip.sha256"
+          # The changelog section of this version becomes the release text.
+          $section = "(?ms)^## $([regex]::Escape($env:GITHUB_REF_NAME.TrimStart('v')))\b[^\n]*\n(.*?)(?=^## |\z)"
+          $notes = [regex]::Match((Get-Content CHANGELOG.md -Raw), $section).Groups[1].Value.Trim()
+          if (-not $notes) { throw "CHANGELOG.md has no section for this version" }
+          $notes | Set-Content dist/notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist/*.zip, dist/*.sha256
+          gh release create $env:GITHUB_REF_NAME $files --verify-tag --title "folder-color $env:GITHUB_REF_NAME" --notes-file dist/notes.md
