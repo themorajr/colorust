@@ -141,7 +141,7 @@ pub fn downloaded_settings(folder: &Path) -> Option<Vec<String>> {
 }
 
 fn read_ini(path: &Path) -> Result<Option<DesktopIni>> {
-    match fs::read(path) {
+    match win::retry_while_busy(|| fs::read(path)) {
         Ok(bytes) => Ok(Some(DesktopIni::parse(&bytes))),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).context(|| format!("cannot read {}", path.display())),
@@ -157,7 +157,9 @@ fn write_ini(path: &Path, ini: &DesktopIni, fresh: bool) -> Result<()> {
     let old = win::attributes(path).ok();
     let written = match old {
         Some(_) => win::change_attributes(path, 0, READONLY | HIDDEN | SYSTEM).and_then(|()| {
-            if fresh { fs::rename(&temp, path) } else { win::replace_file(path, &temp) }
+            win::retry_while_busy(|| {
+                if fresh { fs::rename(&temp, path) } else { win::replace_file(path, &temp) }
+            })
         }),
         None => fs::rename(&temp, path),
     };
@@ -176,7 +178,7 @@ fn delete_ini(path: &Path) -> Result<()> {
     let failed = || format!("cannot delete {}", path.display());
     let old = win::attributes(path).context(failed)?;
     win::change_attributes(path, 0, READONLY | HIDDEN | SYSTEM).context(failed)?;
-    fs::remove_file(path).context(|| {
+    win::retry_while_busy(|| fs::remove_file(path)).context(|| {
         let _ = win::set_attributes(path, old);
         failed()
     })

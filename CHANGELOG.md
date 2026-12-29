@@ -6,6 +6,7 @@
 - `folder-color_setup.msi` installs the same thing for tools that need an MSI package. Use one of the two, not both.
 - Uninstall from **Settings > Apps > Installed apps**. Colored folders keep their color.
 - No administrator rights are needed.
+- Changing a folder now waits a moment when another program is reading its `desktop.ini`, instead of failing.
 
 **If you used the 1.0.0 zip:** just run the setup. It moves the menu to the installed programs, and you can delete the old files afterwards.
 

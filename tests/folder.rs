@@ -5,10 +5,12 @@ use folder_color::color::Rgb;
 use folder_color::folder::{Options, current_color, downloaded_settings, reset, set_color, sync};
 use folder_color::ini::DesktopIni;
 use std::fs;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::Duration;
 
 const READONLY: u32 = 0x1;
 const HIDDEN: u32 = 0x2;
@@ -186,7 +188,7 @@ fn many_folders_at_once_share_one_icon() {
     let store = sandbox.store();
     let folders: Vec<_> = (0..24).map(|i| sandbox.folder(&format!("งาน {i}"))).collect();
     let barrier = Barrier::new(folders.len());
-    std::thread::scope(|scope| {
+    thread::scope(|scope| {
         for folder in &folders {
             scope.spawn(|| {
                 barrier.wait();
@@ -259,4 +261,29 @@ fn purge_deletes_only_generated_icons() {
     fs::remove_file(mine).unwrap();
     assert_eq!(store.purge_icons().unwrap(), 0);
     assert!(!store.icons_dir().exists());
+}
+
+#[test]
+fn waits_for_a_program_that_reads_desktop_ini() {
+    const SHARE_READ: u32 = 1; // but not writing or deleting
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let folder = sandbox.folder("busy");
+    let ini = folder.join("desktop.ini");
+    set_color(&store, &folder, RED, CACHED).unwrap();
+
+    let while_open = |action: &dyn Fn()| {
+        let file = fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(&ini).unwrap();
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                drop(file);
+            });
+            action();
+        });
+    };
+    while_open(&|| drop(set_color(&store, &folder, BLUE, CACHED).unwrap()));
+    assert_eq!(current_color(&folder), Some(BLUE));
+    while_open(&|| drop(reset(&folder, false).unwrap()));
+    assert_eq!(names(&folder), [""; 0]);
 }
