@@ -347,7 +347,6 @@ try {
     Check ($labels -eq $expected) "menu on a folder: $labels"
 
     $many = New-Folders (1..20 | ForEach-Object { "งาน $_" })
-    Check (([Shell]::Submenu($root, $many) -join ' ') -notlike '*Update*') 'several folders have no update entry'
     [Shell]::Invoke($root, $many, 'Purple')
     Wait-For { -not ($many | Where-Object { (Read-Ini $_) -notmatch 'folder_8e24aa\.ico' }) } 'Purple on 20 selected folders'
     [Shell]::Invoke($root, $many, 'Reset Default')
@@ -377,8 +376,10 @@ try {
     Check ($process.WaitForExit(5000) -and $process.ExitCode -eq 1) 'and the exit code is 1'
 
     # The update itself is part of installer.ps1. This copy is not installed.
-    [Shell]::Invoke($root, @($a), 'Check for Updates...')
-    Wait-For { @(Get-Dialogs).Count -eq 1 } 'the update entry starts the program'
+    [Shell]::Invoke($root, $few, 'Check for Updates...')
+    Wait-For { @(Get-Gui).Count -eq 5 -and @(Get-Dialogs).Count -ge 1 } 'the update entry starts the program'
+    Start-Sleep 1
+    Check (@(Get-Dialogs).Count -eq 1) 'once for five selected folders'
     Check (@(Get-Dialogs)[0] -like '*was not installed with the setup program*') 'which explains why it cannot update'
     Save-Screen 'update'
     Press-Button 2

@@ -148,7 +148,17 @@ fn gui_command(args: Vec<OsString>) -> Result<()> {
         Command::InstallMenu { accepted: true, .. } | Command::UninstallMenu { .. } => {
             return execute(command).map(|_| ());
         }
-        Command::Update { accepted } => return gui_update(&store, *accepted),
+        Command::Update { accepted: true } => return gui_update(&store, true),
+        Command::Update { accepted: false } => {
+            // Explorer starts it once per selected folder, like the other entries.
+            batch::ask_once(&store, "update", || {
+                if let Err(e) = gui_update(&store, false) {
+                    win::show_error(&e.to_string());
+                }
+                Ok(String::new())
+            })?;
+            return Ok(());
+        }
         _ => return Err(Error::new("Run this command with folder-color.exe in a terminal.")),
     }
     for warning in execute(command)?.warnings {

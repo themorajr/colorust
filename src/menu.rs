@@ -105,12 +105,10 @@ impl Menu {
         // The stock Windows folder.
         let stock = r"%SystemRoot%\System32\imageres.dll,-3";
         item(next + 1, "Reset", "Reset Default", stock, r#"reset "%V""#)?;
-        // Two arrows in a circle. This entry has nothing to do with the folder, so
-        // hide it when several are selected instead of starting it for each one.
+        // Two arrows in a circle.
         let arrows = r"%SystemRoot%\System32\shell32.dll,-239";
         let update = item(next + 2, "Update", "Check for Updates...", arrows, "update")?;
         win::reg_set_dword(&update, "CommandFlags", ECF_SEPARATORBEFORE)?;
-        win::reg_set_string(&update, "MultiSelectModel", "Single")?;
 
         // The entry points come last: the menu shows up only once it is complete.
         let icon = store.folder_icon(PRESETS[5].1)?.display().to_string();

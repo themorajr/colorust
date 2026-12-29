@@ -108,7 +108,7 @@ pub fn find(store: &Store) -> Result<Option<Update>> {
              Get the latest setup from {RELEASES}"
         ))
     })?;
-    let lock = win::try_lock_mutex(r"Local\folder-color-update")?
+    let lock = win::try_lock_mutex(r"Local\folder-color-updating")?
         .ok_or_else(|| Error::new("Another update is already in progress."))?;
 
     let manifest = http::get(&format!("{RELEASES}/latest/download/{MANIFEST}"), MANIFEST_LIMIT, {
